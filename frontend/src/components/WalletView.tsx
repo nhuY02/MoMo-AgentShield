@@ -208,19 +208,7 @@ export function WalletView({
 
         <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
           {pendingReviews.map((review) => (
-            <div
-              key={review.id}
-              style={{
-                border: "1px solid var(--border-color)",
-                borderRadius: "var(--radius-md)",
-                padding: "0.9rem 1rem",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: "1rem",
-                flexWrap: "wrap",
-              }}
-            >
+            <div key={review.id} className="review-row">
               <div>
                 <div style={{ fontWeight: 600 }}>{review.scenario_label}</div>
                 <div style={{ fontSize: "0.84rem", color: "var(--text-secondary)" }}>
@@ -229,7 +217,7 @@ export function WalletView({
                     : "Không phát hành PaymentOffer (đã bị luật cứng chặn)"}
                 </div>
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.65rem" }}>
+              <div className="review-row-actions">
                 <RiskBadge level={review.final_level} />
                 <button
                   type="button"
