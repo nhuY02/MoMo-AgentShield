@@ -1,0 +1,67 @@
+name: agentshield-codex
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: agentshield
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local_migration_owner}
+      AGENTSHIELD_APP_DB_PASSWORD: ${AGENTSHIELD_APP_DB_PASSWORD:-local_runtime_only}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-55432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d agentshield"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: ["python", "-m", "app.core.migrate"]
+    environment:
+      AGENTSHIELD_MIGRATION_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-local_migration_owner}@db:5432/agentshield
+    depends_on:
+      db:
+        condition: service_healthy
+
+  gateway:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      AGENTSHIELD_DATABASE_URL: postgresql://agentshield_app:${AGENTSHIELD_APP_DB_PASSWORD:-local_runtime_only}@db:5432/agentshield
+      AGENTSHIELD_LLM_ENABLED: ${AGENTSHIELD_LLM_ENABLED:-true}
+      AGENTSHIELD_LLM_MODE: ${AGENTSHIELD_LLM_MODE:-stub}
+      AGENTSHIELD_WEBAUTHN_RP_ID: ${AGENTSHIELD_WEBAUTHN_RP_ID:-localhost}
+      AGENTSHIELD_WEBAUTHN_ORIGIN: ${AGENTSHIELD_WEBAUTHN_ORIGIN:-https://localhost:8443}
+    expose: ["8000"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  tls:
+    image: caddy:2-alpine
+    ports:
+      - "127.0.0.1:${HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      gateway:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:
