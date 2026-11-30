@@ -1,0 +1,40 @@
+{
+  "version": "1",
+  "defaults": {
+    "per_transaction_vnd": 200000,
+    "daily_limit_vnd": 1000000,
+    "mandate_ttl_seconds": 86400,
+    "allowed_categories": ["food", "transport", "tickets", "mobile_data", "bills"]
+  },
+  "agent_behavior": {
+    "window_seconds": 60,
+    "max_intents_per_window": 10,
+    "max_consecutive_rejections": 3
+  },
+  "rules": {
+    "IDENTITY_SIGNATURE": "RED",
+    "IDENTITY_AGENT": "RED",
+    "IDENTITY_BINDING": "RED",
+    "INTENT_FRESHNESS": "RED",
+    "REPLAY_INTENT": "RED",
+    "REPLAY_NONCE": "RED",
+    "OFFER_EXPIRED": "RED",
+    "MERCHANT_REGISTERED": "RED",
+    "RECIPIENT_MATCH": "RED",
+    "ORDER_BINDING": "RED",
+    "ORDER_CATALOG": "RED",
+    "ORDER_FEE": "RED",
+    "ORDER_TOTAL": "RED",
+    "INTENT_CLAIMS": "RED",
+    "MANDATE_CONFIRMED": "RED",
+    "MANDATE_REVOKED": "RED",
+    "MANDATE_EXPIRED": "RED",
+    "MANDATE_TRANSACTION_LIMIT": "YELLOW",
+    "MANDATE_DAILY_LIMIT": "YELLOW",
+    "MANDATE_CATEGORY": "YELLOW",
+    "MANDATE_MERCHANT": "YELLOW",
+    "TASK_MATCH": "RED",
+    "AGENT_BEHAVIOR": "YELLOW",
+    "AGENT_MANUAL": "YELLOW"
+  }
+}
