@@ -30,8 +30,12 @@ const RISK_META: Record<
 export function RiskBadge({ level, showAction = true }: RiskBadgeProps) {
   const { label, action, Icon } = RISK_META[level];
   return (
-    <span className={`risk-badge risk-badge--${level}`}>
-      <Icon size={14} aria-hidden="true" />
+    <span
+      className={`risk-badge risk-badge--${level} ${
+        showAction ? "risk-badge--full" : "risk-badge--compact"
+      }`}
+    >
+      <Icon size={14} aria-hidden="true" style={{ flexShrink: 0 }} />
       <span>{showAction ? `${label} — ${action}` : label}</span>
     </span>
   );
