@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+
+{% block shop_content %}
+<section class="card" aria-label="Thực đơn đặt món">
+  <h1 style="margin-top: 0; font-size: 1.25rem;">Thực đơn — {{ shop.name }}</h1>
+  {% if shop.delivery_eta %}
+  <p style="margin-top: -0.4rem; font-size: 0.86rem; color: var(--muted);">
+    Thời gian giao dự kiến: {{ shop.delivery_eta }}
+  </p>
+  {% endif %}
+
+  <table>
+    <thead>
+      <tr>
+        <th>Món ăn</th>
+        <th>Mô tả</th>
+        <th>Đơn giá</th>
+        <th>Số lượng</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in items %}
+      <tr>
+        <td><strong>{{ item.name }}</strong><br /><small style="color: var(--muted);">{{ item.sku }}</small></td>
+        <td>{{ item.description | default('') }}</td>
+        <td class="price">{{ "{:,}".format(item.unit_price_vnd) }}đ</td>
+        <td class="price">{{ item.quantity | default(1) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+
+{% block shop_content %}
+<section class="card" aria-label="Gói cước viễn thông và nạp data">
+  <h1 style="margin-top: 0; font-size: 1.25rem;">Nạp Data &amp; Thẻ Điện Thoại — {{ shop.name }}</h1>
+  {% if shop.subscriber_phone %}
+  <p style="margin-top: -0.4rem; font-size: 0.86rem; color: var(--muted);">
+    Thuê bao nhận: <code class="price">{{ shop.subscriber_phone }}</code>
+  </p>
+  {% endif %}
+
+  <table>
+    <thead>
+      <tr>
+        <th>Gói cước</th>
+        <th>Dung lượng / Chu kỳ</th>
+        <th>Giá gói</th>
+        <th>Số lượng</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in items %}
+      <tr>
+        <td><strong>{{ item.name }}</strong><br /><small style="color: var(--muted);">{{ item.sku }}</small></td>
+        <td>{{ item.description | default('') }}</td>
+        <td class="price">{{ "{:,}".format(item.unit_price_vnd) }}đ</td>
+        <td class="price">{{ item.quantity | default(1) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

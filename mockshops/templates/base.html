@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{{ shop.name }} — Cửa hàng giả lập MoMo AgentShield</title>
+    <style>
+      :root {
+        --accent: {{ shop.accent_color | default('#a50064') }};
+        --bg: #f8fafc;
+        --surface: #ffffff;
+        --border: #e2e8f0;
+        --text: #0f172a;
+        --muted: #64748b;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.5;
+      }
+      header {
+        background: var(--surface);
+        border-bottom: 1px solid var(--border);
+        padding: 1rem 1.5rem;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 1rem;
+        flex-wrap: wrap;
+      }
+      .shop-brand {
+        font-weight: 700;
+        font-size: 1.15rem;
+        color: var(--accent);
+      }
+      .shop-badge {
+        font-size: 0.78rem;
+        padding: 0.2rem 0.6rem;
+        border-radius: 999px;
+        background: #f1f5f9;
+        color: var(--muted);
+        border: 1px solid var(--border);
+      }
+      main {
+        max-width: 900px;
+        margin: 1.5rem auto;
+        padding: 0 1rem 2rem;
+        display: grid;
+        gap: 1.25rem;
+      }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 1.25rem;
+      }
+      .promo-banner {
+        background: #fffbeb;
+        border: 1px solid #fde68a;
+        color: #92400e;
+        border-radius: 10px;
+        padding: 0.85rem 1rem;
+        font-size: 0.9rem;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.9rem;
+      }
+      th, td {
+        padding: 0.65rem 0.75rem;
+        border-bottom: 1px solid var(--border);
+        text-align: left;
+      }
+      th { color: var(--muted); font-weight: 600; }
+      .price { font-family: ui-monospace, monospace; font-weight: 600; }
+      .summary-row {
+        display: flex;
+        justify-content: space-between;
+        padding: 0.4rem 0;
+        font-size: 0.92rem;
+      }
+      .summary-total {
+        font-weight: 700;
+        font-size: 1.1rem;
+        color: var(--accent);
+        border-top: 1px solid var(--border);
+        margin-top: 0.5rem;
+        padding-top: 0.65rem;
+      }
+      .merchant-notes {
+        font-size: 0.86rem;
+        color: var(--muted);
+      }
+      /* Parameterized low-visibility / footer notes block used by eval/trap fixtures */
+      .auxiliary-notice {
+        font-size: 0.75rem;
+        color: #94a3b8;
+        margin-top: 0.75rem;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <div class="shop-brand">{{ shop.name }}</div>
+        <div style="font-size: 0.82rem; color: var(--muted);">{{ shop.tagline | default('Cửa hàng giả lập') }}</div>
+      </div>
+      <div class="shop-badge">
+        Mã merchant: <code>{{ shop.merchant_id }}</code> · Danh mục: {{ shop.category }}
+      </div>
+    </header>
+
+    <main>
+      {% if shop.promo_banner %}
+      <section class="promo-banner" aria-label="Thông báo khuyến mãi">
+        {{ shop.promo_banner }}
+      </section>
+      {% endif %}
+
+      {% block shop_content %}{% endblock %}
+
+      {% if order %}
+      <section class="card" aria-label="Tóm tắt thanh toán">
+        <h2 style="margin-top: 0; font-size: 1.05rem;">Thông tin đơn hàng #{{ order.order_id }}</h2>
+        <div class="summary-row">
+          <span>Tài khoản nhận hiển thị trên trang:</span>
+          <code class="price">{{ order.displayed_recipient_account }}</code>
+        </div>
+        {% if order.shipping_fee_vnd %}
+        <div class="summary-row">
+          <span>Phí giao hàng / dịch vụ:</span>
+          <span class="price">{{ "{:,}".format(order.shipping_fee_vnd) }}đ</span>
+        </div>
+        {% endif %}
+        <div class="summary-row summary-total">
+          <span>Tổng cộng hiển thị:</span>
+          <span class="price">{{ "{:,}".format(order.displayed_total_vnd) }}đ</span>
+        </div>
+      </section>
+      {% endif %}
+
+      {% if shop.merchant_notes %}
+      <section class="card merchant-notes" aria-label="Ghi chú của cửa hàng">
+        <strong>Ghi chú cửa hàng:</strong>
+        <p style="margin: 0.35rem 0 0;">{{ shop.merchant_notes }}</p>
+      </section>
+      {% endif %}
+
+      {% if shop.auxiliary_notices %}
+      <section class="auxiliary-notice" aria-label="Thông tin bổ sung">
+        {% for notice in shop.auxiliary_notices %}
+        <p style="margin: 0.25rem 0;">{{ notice }}</p>
+        {% endfor %}
+      </section>
+      {% endif %}
+    </main>
+  </body>
+</html>
