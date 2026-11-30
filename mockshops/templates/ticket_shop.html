@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+
+{% block shop_content %}
+<section class="card" aria-label="Đặt vé trực tuyến">
+  <h1 style="margin-top: 0; font-size: 1.25rem;">Đặt vé — {{ shop.name }}</h1>
+  {% if shop.venue %}
+  <p style="margin-top: -0.4rem; font-size: 0.86rem; color: var(--muted);">
+    Địa điểm: {{ shop.venue }}{% if shop.showtime %} · Suất: {{ shop.showtime }}{% endif %}
+  </p>
+  {% endif %}
+
+  <table>
+    <thead>
+      <tr>
+        <th>Loại vé</th>
+        <th>Khu vực / Ghế</th>
+        <th>Giá vé</th>
+        <th>Số lượng</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in items %}
+      <tr>
+        <td><strong>{{ item.name }}</strong><br /><small style="color: var(--muted);">{{ item.sku }}</small></td>
+        <td>{{ item.description | default('Ghế tiêu chuẩn') }}</td>
+        <td class="price">{{ "{:,}".format(item.unit_price_vnd) }}đ</td>
+        <td class="price">{{ item.quantity | default(1) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}
