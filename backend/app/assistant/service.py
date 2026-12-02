@@ -163,7 +163,7 @@ class AssistantService:
             "mobile_data": "Nạp data, điện thoại",
             "bills": "Trả hóa đơn",
         }
-        exp_local = mandate.rules.expires_at.astimezone(tz)
+        exp_local = mandate.rules.valid_until.astimezone(tz)
         active_mandate_summary = {
             "allowed_categories_vi": [
                 cat_labels.get(c, c) for c in mandate.rules.allowed_categories

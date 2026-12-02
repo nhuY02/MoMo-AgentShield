@@ -8,7 +8,7 @@
 1. **AI không bao giờ có quyền tự trừ tiền.**
 2. **Dù AI bị trang web lừa hoàn toàn, tiền chỉ có thể đi tới đúng cửa hàng, đúng món và đúng số tiền đã được hệ thống tự tra cứu, ký số Ed25519 và được người dùng trực tiếp duyệt.**
 
-> *Lưu ý: Sản phẩm chạy trên môi trường ví thử nghiệm (simulated wallet); số dư, 5 cửa hàng và giao dịch đều là dữ liệu mô phỏng, không kết nối ví MoMo thật và không dùng tiền thật.*
+> *Lưu ý minh bạch dữ liệu: Toàn bộ số dư ví, 5 cửa hàng giả lập (**35 sản phẩm/dịch vụ** đa ngành) và giao dịch trong hệ thống đều là **dữ liệu mô phỏng (Mock Data)** nhằm phục vụ kiểm thử bảo mật an toàn; hệ thống không kết nối ví MoMo thật và không sử dụng tiền thật.*
 
 ---
 
