@@ -127,6 +127,7 @@ export function AssistantView(props: AssistantViewProps) {
   const [busyMode, setBusyMode] = useState<"draft" | "run" | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
   const thread = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const streamTimerRef = useRef<number | null>(null);
 
   const activeSession = sessions.find((s) => s.id === activeId) ?? sessions[0];
@@ -291,6 +292,20 @@ export function AssistantView(props: AssistantViewProps) {
     }));
   };
 
+  const rejectDraft = (sessionId: string, msgId: number) => {
+    settle(sessionId, msgId);
+    appendToSession(sessionId, { id: stamp(), kind: "user", text: "Không phải món này" });
+    const replyId = stamp();
+    appendToSession(sessionId, { id: replyId, kind: "assistant", text: "", streaming: true });
+    void streamTextIntoMessage(
+      sessionId,
+      replyId,
+      "Dạ mình đã hủy đề xuất này rồi nhé! Bạn nói lại tên món, số lượng hoặc cửa hàng bạn muốn đặt, hoặc chọn nhanh một gợi ý bên dưới nha."
+    ).then(() => {
+      inputRef.current?.focus();
+    });
+  };
+
   const confirm = (msgId: number, draft: TaskDraft) => {
     if (!activeSession) return;
     const sessionId = activeSession.id;
@@ -444,7 +459,8 @@ export function AssistantView(props: AssistantViewProps) {
                             <button
                               type="button"
                               className="btn btn-secondary btn-small"
-                              onClick={() => settle(activeSession.id, message.id)}
+                              disabled={busy}
+                              onClick={() => rejectDraft(activeSession.id, message.id)}
                             >
                               <X size={14} aria-hidden="true" /> Không phải
                             </button>
@@ -554,6 +570,7 @@ export function AssistantView(props: AssistantViewProps) {
             }}
           >
             <input
+              ref={inputRef}
               className="chatbot-input"
               aria-label="Nhập việc bạn muốn giao cho trợ lý"
               value={input}
