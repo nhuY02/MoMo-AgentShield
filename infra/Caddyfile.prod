@@ -1,0 +1,7 @@
+{$AGENTSHIELD_DOMAIN} {
+    header {
+        -Server
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    }
+    reverse_proxy gateway:8000
+}

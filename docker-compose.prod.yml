@@ -1,0 +1,21 @@
+# Production override for AWS EC2 with automatic Let's Encrypt HTTPS via Caddy.
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d --wait
+services:
+  gateway:
+    environment:
+      AGENTSHIELD_WEBAUTHN_RP_ID: ${AGENTSHIELD_DOMAIN}
+      AGENTSHIELD_WEBAUTHN_ORIGIN: https://${AGENTSHIELD_DOMAIN}
+      AGENTSHIELD_TRUST_FORWARDED_FOR: "true"
+      AGENTSHIELD_EXPOSE_API_DOCS: "false"
+
+  tls:
+    environment:
+      AGENTSHIELD_DOMAIN: ${AGENTSHIELD_DOMAIN}
+    ports: !override
+      - "80:80"
+      - "443:443"
+    volumes: !override
+      - ./infra/Caddyfile.prod:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
