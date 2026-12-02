@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { CheckCircle2, FileCheck2, ShieldOff, Sparkles, XCircle } from "lucide-react";
+import { useEffect, useState } from "react";
+import { CheckCircle2, FileCheck2, Loader2, ShieldOff, Sparkles, XCircle } from "lucide-react";
 import { messageOf, post } from "../api/client";
 import type { Mandate, ParseResult } from "../types/contracts";
 import { formatTime, formatVnd, labelCategory } from "../utils/format";
@@ -14,16 +14,35 @@ interface MandateViewProps {
 
 const EXAMPLE = "Cho trợ lý chi cho ăn uống, data và hóa đơn, tối đa 150k mỗi lần, 400k mỗi ngày";
 
+const PARSE_STEPS = [
+  "Đang gửi yêu cầu tới Trợ lý AI...",
+  "AI đang phân tích hạn mức, danh mục và thời hạn...",
+  "Đang kiểm tra ràng buộc & đối chiếu cửa hàng mẫu...",
+];
+
 export function MandateView(props: MandateViewProps) {
   const { mandates, activeId, onChanged, onRequestRevoke, onGoToAssistant } = props;
   const [text, setText] = useState(EXAMPLE);
   const [draft, setDraft] = useState<ParseResult | null>(null);
   const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<"parse" | "confirm" | null>(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
 
-  const run = async (work: () => Promise<void>) => {
+  useEffect(() => {
+    if (!busy) return;
+    const started = Date.now();
+    const timer = window.setInterval(() => {
+      setElapsedSec((Date.now() - started) / 1000);
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [busy]);
+
+  const run = async (action: "parse" | "confirm", work: () => Promise<void>) => {
+    setElapsedSec(0);
     setBusy(true);
+    setBusyAction(action);
     setError("");
     try {
       await work();
@@ -31,35 +50,59 @@ export function MandateView(props: MandateViewProps) {
       setError(messageOf(problem));
     } finally {
       setBusy(false);
+      setBusyAction(null);
     }
   };
 
   const parse = () =>
-    run(async () => {
+    run("parse", async () => {
       setDone(false);
       setDraft(null);
       setDraft(await post<ParseResult>("/mandates/parse", { text: text.trim() }));
     });
 
   const confirm = (result: ParseResult) =>
-    run(async () => {
+    run("confirm", async () => {
       await post(`/mandates/${result.mandate.id}/confirm`, { rules_digest: result.rules_digest });
       setDraft(null);
       setDone(true);
       await onChanged();
     });
 
+  const stepIndex = elapsedSec < 0.9 ? 0 : elapsedSec < 2.2 ? 1 : 2;
+
   return (
     <>
       <section className="card">
         <div className="card-header">
           <div>
-            <h2 className="card-title">Tạo giấy ủy quyền bằng lời</h2>
+            <h2 className="card-title">Tạo giấy ủy quyền</h2>
             <p className="card-subtitle">
-              Nói như bình thường. AI chuyển thành luật, bạn xem lại và xác nhận thì luật mới có hiệu lực.
+              Nhập giới hạn bằng tiếng Việt tự nhiên. AI sẽ chuyển thành bảng luật để bạn kiểm tra
+              và xác nhận trước khi có hiệu lực.
             </p>
           </div>
         </div>
+
+        <div className="mandate-hints" aria-label="4 thông tin nên ghi trong giấy ủy quyền">
+          <div className="mandate-hint-item">
+            <strong>Tối đa mỗi giao dịch</strong>
+            <span>Từ 2.000đ đến 50.000.000đ / lần (VD: 150.000đ)</span>
+          </div>
+          <div className="mandate-hint-item">
+            <strong>Tối đa mỗi ngày</strong>
+            <span>Từ 2.000đ đến 50.000.000đ / ngày (≥ mỗi lần)</span>
+          </div>
+          <div className="mandate-hint-item">
+            <strong>Danh mục được phép</strong>
+            <span>VD: Đặt đồ ăn, Nạp data, Gọi xe, Mua vé, Hóa đơn</span>
+          </div>
+          <div className="mandate-hint-item">
+            <strong>Thời hạn hiệu lực</strong>
+            <span>VD: trong 24 giờ (hoặc 7 ngày)</span>
+          </div>
+        </div>
+
         <form
           className="stack-md"
           onSubmit={(event) => {
@@ -68,7 +111,7 @@ export function MandateView(props: MandateViewProps) {
           }}
         >
           <label htmlFor="mandate-input" className="field-label">
-            Bạn muốn cho trợ lý chi những gì, tối đa bao nhiêu?
+            Nhập nội dung ủy quyền cho trợ lý AI
           </label>
           <textarea
             id="mandate-input"
@@ -79,10 +122,49 @@ export function MandateView(props: MandateViewProps) {
           />
           <div>
             <button type="submit" className="btn btn-primary" disabled={busy || !text.trim()}>
-              <Sparkles size={15} aria-hidden="true" /> {busy ? "Đang đọc…" : "Chuyển thành luật"}
+              {busyAction === "parse" ? (
+                <Loader2 size={15} className="spin" aria-hidden="true" />
+              ) : (
+                <Sparkles size={15} aria-hidden="true" />
+              )}{" "}
+              {busyAction === "parse" ? "AI đang phân tích..." : "Chuyển thành luật"}
             </button>
           </div>
         </form>
+
+        {busyAction === "parse" && (
+          <div className="ai-thinking-card" role="status" aria-live="polite">
+            <div className="ai-thinking-header">
+              <div className="ai-thinking-title">
+                <Loader2 size={16} className="spin" aria-hidden="true" />
+                <span>{PARSE_STEPS[stepIndex]}</span>
+              </div>
+              <span className="ai-thinking-timer mono">{elapsedSec.toFixed(1)}s</span>
+            </div>
+            <div className="ai-thinking-steps">
+              {PARSE_STEPS.map((label, idx) => (
+                <div
+                  key={label}
+                  className={`ai-step-pill ${
+                    idx < stepIndex
+                      ? "ai-step-pill--done"
+                      : idx === stepIndex
+                        ? "ai-step-pill--active"
+                        : ""
+                  }`}
+                >
+                  {idx + 1}. {label.replace("...", "")}
+                </div>
+              ))}
+            </div>
+            <div className="ai-skeleton-row" aria-hidden="true">
+              <div className="ai-skeleton-box" />
+              <div className="ai-skeleton-box" />
+              <div className="ai-skeleton-box" />
+              <div className="ai-skeleton-box" />
+            </div>
+          </div>
+        )}
 
         {error && (
           <div role="alert" className="notice notice--error" style={{ marginTop: "1rem" }}>
@@ -126,7 +208,11 @@ export function MandateView(props: MandateViewProps) {
               </p>
             ))}
             {draft.examples.length > 0 && (
-              <ul className="example-list">
+              <>
+                <div className="muted-text" style={{ marginTop: "0.75rem", fontWeight: 600 }}>
+                  Ví dụ minh họa theo luật bạn vừa đặt (tự đối chiếu danh mục đối tác):
+                </div>
+                <ul className="example-list">
                 {draft.examples.map((example) => (
                   <li key={example.text_vi}>
                     {example.allowed ? (
@@ -138,6 +224,7 @@ export function MandateView(props: MandateViewProps) {
                   </li>
                 ))}
               </ul>
+              </>
             )}
             <div className="row-end">
               <button type="button" className="btn btn-secondary" onClick={() => setDraft(null)}>

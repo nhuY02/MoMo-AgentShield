@@ -7,7 +7,7 @@ from app.core.db import Database
 from app.core.settings import Settings
 
 from .fake import FakeLLMClient
-from .providers import PROVIDERS, ChatCompletionsClient, FallbackClient
+from .providers import PROVIDERS, ChatCompletionsClient, FallbackClient, Provider
 
 
 @dataclass(frozen=True)
@@ -55,14 +55,43 @@ def _client(settings: Settings, spec: str) -> LLMClient | None:
     return FallbackClient(clients) if clients else None
 
 
+def _custom_client(
+    role_name: str,
+    base_url: str | None,
+    model: str | None,
+    api_key: str | None,
+) -> LLMClient | None:
+    if not (base_url and model and api_key):
+        return None
+    provider = Provider(role_name, base_url.rstrip("/"), "max_tokens")
+    return FallbackClient([ChatCompletionsClient(provider, model.strip(), api_key)])
+
+
 def build_models(settings: Settings) -> Models:
     if settings.llm_mode == "fake":
         fake = FakeLLMClient()
         return Models(fake, fake, fake)
     if settings.llm_mode == "provider":
+        assistant = _custom_client(
+            settings.assistant_llm_provider or "assistant",
+            settings.assistant_llm_base_url,
+            settings.assistant_llm_model,
+            settings.assistant_llm_api_key.get_secret_value()
+            if settings.assistant_llm_api_key
+            else None,
+        ) or _client(settings, settings.assistant_models)
+
+        checker = _custom_client(
+            settings.checker_llm_provider or "checker",
+            settings.checker_llm_base_url,
+            settings.checker_llm_model,
+            settings.checker_llm_api_key.get_secret_value()
+            if settings.checker_llm_api_key
+            else None,
+        )
         return Models(
-            assistant=_client(settings, settings.assistant_models),
-            scanner=_client(settings, settings.scanner_models),
-            critic=_client(settings, settings.critic_models),
+            assistant=assistant,
+            scanner=checker or _client(settings, settings.scanner_models),
+            critic=checker or _client(settings, settings.critic_models),
         )
     return Models(None, None, None)

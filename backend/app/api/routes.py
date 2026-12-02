@@ -8,6 +8,7 @@ import psycopg
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import HTMLResponse
 from fastapi.security import APIKeyCookie, APIKeyHeader
+from pydantic import BaseModel, Field
 
 from app.agents import service as agents
 from app.api.container import Services
@@ -163,22 +164,112 @@ def _address(request: Request, settings: Settings) -> str:
     return request.client.host if request.client else "unknown"
 
 
-@router.post("/session", response_model=SessionInfo, tags=["wallet"])
-def start_session(core: Core, request: Request, response: Response, token: Token) -> SessionInfo:
-    """Open a fresh trial wallet. Starting again simply replaces the previous one."""
-    new_token, info = core.sessions.start(_address(request, core.settings))
-    if token:
-        core.sessions.end(token)
+def _set_session_cookie(response: Response, core: Services, new_token: str) -> None:
     response.set_cookie(
         COOKIE,
         new_token,
-        max_age=core.settings.session_ttl_seconds,
         httponly=True,
         secure=core.settings.session_cookie_secure,
         samesite="strict",
         path="/",
     )
     response.headers["Cache-Control"] = "no-store"
+
+
+class AuthNoticeResponse(BaseModel):
+    status: str
+    email: str
+    message_vi: str
+
+
+class RegisterRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=8, max_length=128)
+    display_name: str = Field(min_length=1, max_length=80)
+
+
+class VerifyEmailRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    code: str = Field(min_length=6, max_length=6)
+
+
+class EmailOnlyRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class ResetPasswordRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    code: str = Field(min_length=6, max_length=6)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+@router.post("/auth/register", response_model=AuthNoticeResponse, tags=["wallet"])
+def register_account(
+    body: RegisterRequest, core: Core, request: Request
+) -> AuthNoticeResponse:
+    return AuthNoticeResponse(
+        **core.sessions.register(
+            _address(request, core.settings), body.email, body.password, body.display_name
+        )
+    )
+
+
+@router.post("/auth/verify-email", response_model=AuthNoticeResponse, tags=["wallet"])
+def verify_email_account(body: VerifyEmailRequest, core: Core) -> AuthNoticeResponse:
+    return AuthNoticeResponse(**core.sessions.verify_email(body.email, body.code))
+
+
+@router.post("/auth/resend-verification", response_model=AuthNoticeResponse, tags=["wallet"])
+def resend_verification_code(body: EmailOnlyRequest, core: Core) -> AuthNoticeResponse:
+    return AuthNoticeResponse(**core.sessions.resend_verification(body.email))
+
+
+@router.post("/auth/login", response_model=SessionInfo, tags=["wallet"])
+def login_account(
+    body: LoginRequest, core: Core, request: Request, response: Response, token: Token
+) -> SessionInfo:
+    new_token, info = core.sessions.login(
+        body.email, body.password, _address(request, core.settings)
+    )
+    if token:
+        core.sessions.end(token)
+    _set_session_cookie(response, core, new_token)
+    return info
+
+
+@router.post("/auth/forgot-password", response_model=AuthNoticeResponse, tags=["wallet"])
+def forgot_password_request(body: EmailOnlyRequest, core: Core) -> AuthNoticeResponse:
+    return AuthNoticeResponse(**core.sessions.forgot_password(body.email))
+
+
+@router.post("/auth/reset-password", response_model=AuthNoticeResponse, tags=["wallet"])
+def reset_password_confirm(body: ResetPasswordRequest, core: Core) -> AuthNoticeResponse:
+    return AuthNoticeResponse(
+        **core.sessions.reset_password(body.email, body.code, body.new_password)
+    )
+
+
+@router.post("/auth/logout", response_model=Health, tags=["wallet"])
+def logout_account(core: Core, response: Response, token: Token) -> Health:
+    if token:
+        core.sessions.end(token)
+    response.delete_cookie(COOKIE, path="/")
+    response.headers["Cache-Control"] = "no-store"
+    return Health(status="ok")
+
+
+@router.post("/session", response_model=SessionInfo, tags=["wallet"])
+def start_session(core: Core, request: Request, response: Response, token: Token) -> SessionInfo:
+    """Open a fresh trial wallet. Starting again simply replaces the previous one."""
+    new_token, info = core.sessions.start(_address(request, core.settings))
+    if token:
+        core.sessions.end(token)
+    _set_session_cookie(response, core, new_token)
     return info
 
 
@@ -244,7 +335,7 @@ def revoke_mandate(core: Core, mandate_id: UUID, user: Action) -> Mandate:
 
 @router.post("/assistant/draft", response_model=TaskDraft, tags=["assistant"])
 def draft_task(core: Core, body: TaskDraftRequest, user: Action) -> TaskDraft:
-    return core.assistant.draft(user.id, body.text)
+    return core.assistant.draft(user.id, body.text, body.history)
 
 
 @router.post("/tasks", response_model=UserTask, tags=["assistant"])

@@ -1,33 +1,31 @@
 {% extends "base.html" %}
+{% block shop_icon %}🛵{% endblock %}
 
 {% block shop_content %}
 <section class="card" aria-label="Gọi xe">
-  <h1 style="margin-top: 0; font-size: 1.25rem;">Gọi xe — {{ shop.name }}</h1>
-  {% if shop.pickup %}
-  <p style="margin-top: -0.4rem; font-size: 0.86rem; color: var(--muted);">
-    Điểm đón: {{ shop.pickup }}
-  </p>
-  {% endif %}
+  <div class="section-head">
+    <h1 class="section-title">Chọn dịch vụ chuyến đi</h1>
+    {% if shop.pickup %}
+    <span class="section-meta">Điểm đón: {{ shop.pickup }}</span>
+    {% endif %}
+  </div>
 
-  <table>
-    <thead>
-      <tr>
-        <th>Loại xe</th>
-        <th>Mô tả</th>
-        <th>Giá chuyến</th>
-        <th>Số lượng</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for item in items %}
-      <tr>
-        <td><strong>{{ item.name }}</strong><br /><small style="color: var(--muted);">{{ item.sku }}</small></td>
-        <td>{{ item.description | default('') }}</td>
-        <td class="price">{{ "{:,}".format(item.unit_price_vnd) }}đ</td>
-        <td class="price">{{ item.quantity | default(1) }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  <div class="item-grid">
+    {% for item in items %}
+    <article class="item-card">
+      <div class="item-thumb" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>
+      </div>
+      <div class="item-body">
+        <h2 class="item-name">{{ item.name }}</h2>
+        <p class="item-desc">{{ item.description | default('Đón nhanh nội thành') }} · <small>{{ item.sku }}</small></p>
+        <div class="item-foot">
+          <span class="price">{{ "{:,}".format(item.unit_price_vnd) }}đ</span>
+          <span class="qty-pill">SL: {{ item.quantity | default(1) }}</span>
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
 </section>
 {% endblock %}

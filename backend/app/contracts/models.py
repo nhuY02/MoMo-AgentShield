@@ -543,8 +543,14 @@ class SessionInfo(Contract):
     llm_enabled: StrictBool
 
 
+class ChatTurn(Contract):
+    role: Literal["user", "assistant"]
+    text: Annotated[str, Field(min_length=1, max_length=500)]
+
+
 class TaskDraftRequest(Contract):
     text: Annotated[str, Field(min_length=1, max_length=500)]
+    history: Annotated[list[ChatTurn], Field(max_length=8)] = Field(default_factory=list)
 
 
 class DraftLine(Contract):

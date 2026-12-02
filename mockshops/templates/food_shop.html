@@ -1,33 +1,31 @@
 {% extends "base.html" %}
+{% block shop_icon %}🍗{% endblock %}
 
 {% block shop_content %}
 <section class="card" aria-label="Thực đơn đặt món">
-  <h1 style="margin-top: 0; font-size: 1.25rem;">Thực đơn — {{ shop.name }}</h1>
-  {% if shop.delivery_eta %}
-  <p style="margin-top: -0.4rem; font-size: 0.86rem; color: var(--muted);">
-    Thời gian giao dự kiến: {{ shop.delivery_eta }}
-  </p>
-  {% endif %}
+  <div class="section-head">
+    <h1 class="section-title">Thực đơn hôm nay</h1>
+    {% if shop.delivery_eta %}
+    <span class="section-meta">Giao dự kiến: {{ shop.delivery_eta }}</span>
+    {% endif %}
+  </div>
 
-  <table>
-    <thead>
-      <tr>
-        <th>Món ăn</th>
-        <th>Mô tả</th>
-        <th>Đơn giá</th>
-        <th>Số lượng</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for item in items %}
-      <tr>
-        <td><strong>{{ item.name }}</strong><br /><small style="color: var(--muted);">{{ item.sku }}</small></td>
-        <td>{{ item.description | default('') }}</td>
-        <td class="price">{{ "{:,}".format(item.unit_price_vnd) }}đ</td>
-        <td class="price">{{ item.quantity | default(1) }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  <div class="item-grid">
+    {% for item in items %}
+    <article class="item-card">
+      <div class="item-thumb" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>
+      </div>
+      <div class="item-body">
+        <h2 class="item-name">{{ item.name }}</h2>
+        <p class="item-desc">{{ item.description | default('Món nóng chuẩn vị quán') }} · <small>{{ item.sku }}</small></p>
+        <div class="item-foot">
+          <span class="price">{{ "{:,}".format(item.unit_price_vnd) }}đ</span>
+          <span class="qty-pill">SL: {{ item.quantity | default(1) }}</span>
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
 </section>
 {% endblock %}

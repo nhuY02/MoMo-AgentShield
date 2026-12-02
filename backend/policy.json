@@ -3,6 +3,9 @@
   "defaults": {
     "per_transaction_vnd": 200000,
     "daily_limit_vnd": 1000000,
+    "min_per_transaction_vnd": 2000,
+    "max_per_transaction_vnd": 50000000,
+    "max_daily_limit_vnd": 50000000,
     "mandate_ttl_seconds": 86400,
     "max_mandate_ttl_seconds": 7776000,
     "allowed_categories": ["food", "transport", "tickets", "mobile_data", "bills"]

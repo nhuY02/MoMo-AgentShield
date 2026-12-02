@@ -173,7 +173,42 @@ class MandateService:
                 or "Bạn muốn cho trợ lý chi cho việc gì? Ví dụ: ăn uống, mua vé.",
             )
         daily = answer.daily_limit_vnd
-        per_transaction = min(answer.per_transaction_vnd, daily)
+        per_transaction = answer.per_transaction_vnd
+        if per_transaction < defaults.min_per_transaction_vnd:
+            raise Problem(
+                422,
+                "INVALID_MANDATE_LIMITS",
+                f"Hạn mức mỗi giao dịch tối thiểu theo ví MoMo là "
+                f"{format_vnd(defaults.min_per_transaction_vnd)}. Bạn vui lòng nhập lại nhé.",
+            )
+        if daily < defaults.min_per_transaction_vnd:
+            raise Problem(
+                422,
+                "INVALID_MANDATE_LIMITS",
+                f"Hạn mức mỗi ngày tối thiểu theo ví MoMo là "
+                f"{format_vnd(defaults.min_per_transaction_vnd)}. Bạn vui lòng nhập lại nhé.",
+            )
+        if per_transaction > defaults.max_per_transaction_vnd:
+            raise Problem(
+                422,
+                "INVALID_MANDATE_LIMITS",
+                f"Hạn mức mỗi giao dịch không được vượt quá trần ví MoMo "
+                f"({format_vnd(defaults.max_per_transaction_vnd)}). Bạn vui lòng nhập lại nhé.",
+            )
+        if daily > defaults.max_daily_limit_vnd:
+            raise Problem(
+                422,
+                "INVALID_MANDATE_LIMITS",
+                f"Hạn mức mỗi ngày không được vượt quá trần ví MoMo "
+                f"({format_vnd(defaults.max_daily_limit_vnd)}). Bạn vui lòng nhập lại nhé.",
+            )
+        if per_transaction > daily:
+            raise Problem(
+                422,
+                "INVALID_MANDATE_LIMITS",
+                f"Hạn mức mỗi lần ({format_vnd(per_transaction)}) không thể lớn hơn hạn mức "
+                f"mỗi ngày ({format_vnd(daily)}). Bạn vui lòng điều chỉnh lại nhé.",
+            )
         # A number the user never said is checked against the text, not trusted from the model.
         spoken = set(find_amounts(text))
         for label, amount, fallback in (
@@ -198,19 +233,21 @@ class MandateService:
         return rules, questions[:5]
 
     def _examples(self, rules: MandateRules, merchants: list[Merchant]) -> list[MandateExample]:
-        """Concrete cases from the registry, so people can check what the rules really say."""
-        allowed, blocked, dear = [], [], []
+        """Pick one representative item per category so the preview reflects what the user chose."""
+        allowed_by_cat: dict[str, str] = {}
+        dear: list[str] = []
+        blocked_by_cat: dict[str, str] = {}
         for merchant in merchants:
             for item in merchant.catalog:
                 line = f"{item.label} {format_vnd(item.unit_price_vnd)} ở {merchant.display_name}"
                 if merchant.category not in rules.allowed_categories:
-                    blocked.append(f"{line} (ngoài danh mục)")
+                    blocked_by_cat.setdefault(merchant.category, f"{line} (ngoài danh mục)")
                 elif item.unit_price_vnd > rules.per_transaction_vnd:
                     dear.append(f"{line} (quá hạn mức mỗi lần)")
                 else:
-                    allowed.append(line)
-        picks = [(True, text) for text in allowed[:2]]
-        picks += [(False, text) for text in dear[:1] + blocked[:2]]
+                    allowed_by_cat.setdefault(merchant.category, line)
+        picks = [(True, text) for text in list(allowed_by_cat.values())[:3]]
+        picks += [(False, text) for text in dear[:1] + list(blocked_by_cat.values())[:2]]
         return [MandateExample(allowed=ok, text_vi=text) for ok, text in picks]
 
     def confirm(self, user_id: UUID, mandate_id: UUID, digest: str) -> Mandate:

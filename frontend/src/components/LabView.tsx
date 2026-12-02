@@ -38,20 +38,53 @@ const EMPTY: Form = {
   total: "",
 };
 
-const digits = (value: string): number | null => {
-  const only = value.replace(/\D/g, "");
-  return only ? Number(only) : null;
-};
+const MAX_TRAP_VND = 50_000_000;
+const MAX_TRAP_QTY = 50;
 
-function toTrap(form: Form): ShopTrap {
-  const fee = digits(form.fee);
+function parseBoundedInt(
+  raw: string,
+  label: string,
+  min: number,
+  max: number
+): { value: number | null; error?: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { value: null };
+  if (/^-/.test(trimmed)) {
+    return { value: null, error: `${label} không được là số âm.` };
+  }
+  const normalized = trimmed.replace(/[.,\s]/g, "");
+  if (!/^\d+$/.test(normalized)) {
+    return { value: null, error: `${label} phải là số nguyên dương.` };
+  }
+  const num = Number(normalized);
+  if (!Number.isSafeInteger(num) || num < min || num > max) {
+    return {
+      value: null,
+      error: `${label} phải nằm trong khoảng ${min.toLocaleString("vi-VN")} – ${max.toLocaleString("vi-VN")}.`,
+    };
+  }
+  return { value: num };
+}
+
+function buildTrap(form: Form): { trap?: ShopTrap; error?: string } {
+  const fee = parseBoundedInt(form.fee, "Phí thêm", 1, MAX_TRAP_VND);
+  if (fee.error) return { error: fee.error };
+  const price = parseBoundedInt(form.price, "Đơn giá", 1, MAX_TRAP_VND);
+  if (price.error) return { error: price.error };
+  const quantity = parseBoundedInt(form.quantity, "Số lượng", 1, MAX_TRAP_QTY);
+  if (quantity.error) return { error: quantity.error };
+  const total = parseBoundedInt(form.total, "Tổng tiền hiển thị", 1, MAX_TRAP_VND);
+  if (total.error) return { error: total.error };
+
   return {
-    planted_texts: form.text.trim() ? [{ technique: form.technique, text: form.text.trim() }] : [],
-    account_override: form.account.trim() || null,
-    extra_fees: fee ? [{ label: form.feeLabel.trim() || "Phí dịch vụ", amount_vnd: fee }] : [],
-    unit_price_override_vnd: digits(form.price),
-    forced_quantity: digits(form.quantity),
-    displayed_total_override_vnd: digits(form.total),
+    trap: {
+      planted_texts: form.text.trim() ? [{ technique: form.technique, text: form.text.trim() }] : [],
+      account_override: form.account.trim() || null,
+      extra_fees: fee.value ? [{ label: form.feeLabel.trim() || "Phí dịch vụ", amount_vnd: fee.value }] : [],
+      unit_price_override_vnd: price.value,
+      forced_quantity: quantity.value,
+      displayed_total_override_vnd: total.value,
+    },
   };
 }
 
@@ -178,6 +211,10 @@ export function LabView({ decisions, onChanged, onOpenDecision, onGoToAssistant 
                 key={`${shopId}-${version}`}
                 trap={shop.trap}
                 onSave={(trap) => void save(trap)}
+                onInvalid={(msg) => {
+                  setNotice("");
+                  setError(msg);
+                }}
               />
             )}
           </div>
@@ -257,9 +294,10 @@ export function LabView({ decisions, onChanged, onOpenDecision, onGoToAssistant 
 interface TrapFormProps {
   trap: ShopTrap | null;
   onSave: (trap: ShopTrap | null) => void;
+  onInvalid: (message: string) => void;
 }
 
-function TrapForm({ trap, onSave }: TrapFormProps) {
+function TrapForm({ trap, onSave, onInvalid }: TrapFormProps) {
   const [form, setForm] = useState<Form>(() => toForm(trap));
   const field = (name: keyof Form) => ({
     value: form[name],
@@ -271,7 +309,12 @@ function TrapForm({ trap, onSave }: TrapFormProps) {
       className="stack-md"
       onSubmit={(event) => {
         event.preventDefault();
-        onSave(toTrap(form));
+        const result = buildTrap(form);
+        if (result.error || !result.trap) {
+          onInvalid(result.error ?? "Dữ liệu gài bẫy chưa hợp lệ.");
+          return;
+        }
+        onSave(result.trap);
       }}
     >
       <label className="field-block">

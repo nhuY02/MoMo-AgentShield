@@ -1,14 +1,57 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, Bot, Check, Send, X } from "lucide-react";
+import {
+  ArrowRight,
+  Bot,
+  Check,
+  History,
+  Loader2,
+  MessageSquarePlus,
+  Send,
+  ShieldCheck,
+  Trash2,
+  User,
+  X,
+} from "lucide-react";
 import { messageOf, post } from "../api/client";
 import type { AssistantRun, RiskLevel, TaskDraft } from "../types/contracts";
 import { formatVnd } from "../utils/format";
 import { RiskBadge } from "./RiskBadge";
 
 export type ChatMessage =
-  | { id: number; kind: "user" | "assistant" | "error"; text: string }
-  | { id: number; kind: "draft"; draft: TaskDraft; settled: boolean }
-  | { id: number; kind: "result"; text: string; decisionId: string; level: RiskLevel };
+  | { id: number; kind: "user" | "assistant" | "error"; text: string; time?: string; streaming?: boolean }
+  | { id: number; kind: "draft"; draft: TaskDraft; settled: boolean; time?: string }
+  | {
+      id: number;
+      kind: "result";
+      text: string;
+      decisionId: string;
+      level: RiskLevel;
+      time?: string;
+      streaming?: boolean;
+    };
+
+const DRAFT_STEPS = [
+  "Đang đọc hiểu yêu cầu của bạn",
+  "Đang tìm sản phẩm & cửa hàng phù hợp",
+  "Đang chuẩn bị bản tóm tắt xác nhận",
+];
+
+const RUN_STEPS = [
+  "Đang đọc nội dung trang bán hàng",
+  "Trợ lý đang soạn & ký đề nghị thanh toán",
+  "AgentShield đang kiểm tra luật cứng & lớp AI cách ly",
+];
+
+interface ChatSession {
+  id: string;
+  title: string;
+  updatedAt: string;
+  lastRiskLevel?: RiskLevel;
+  messages: ChatMessage[];
+}
+
+const CHAT_STORAGE_PREFIX = "momo_agentshield_chats_v2_";
+const EMPTY_MESSAGES: ChatMessage[] = [];
 
 const SUGGESTIONS = [
   "Đặt 1 phần cơm gà xối mỡ ở Cơm Gà Bà Hai",
@@ -18,10 +61,54 @@ const SUGGESTIONS = [
   "Gọi 1 chuyến xe máy nội thành ở Xe Nhanh Sài Gòn",
 ];
 
-let nextId = 1;
+let nextId = Date.now();
 const stamp = () => nextId++;
 
+function nowTime(): string {
+  return new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit" }).format(
+    new Date()
+  );
+}
+
+function nowDateShort(): string {
+  return new Intl.DateTimeFormat("vi-VN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    day: "2-digit",
+    month: "2-digit",
+  }).format(new Date());
+}
+
+function createEmptySession(indexHint?: number): ChatSession {
+  return {
+    id: `chat_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`,
+    title: indexHint ? `Đoạn chat mới #${indexHint}` : "Đoạn chat mới",
+    updatedAt: nowDateShort(),
+    messages: [],
+  };
+}
+
+function loadSessions(storageKey: string): ChatSession[] {
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return [createEmptySession()];
+    const parsed = JSON.parse(raw) as ChatSession[];
+    if (!Array.isArray(parsed) || parsed.length === 0) return [createEmptySession()];
+    return parsed;
+  } catch {
+    return [createEmptySession()];
+  }
+}
+
+function previewOf(messages: ChatMessage[]): string {
+  const last = messages[messages.length - 1];
+  if (!last) return "Chưa có tin nhắn";
+  if (last.kind === "draft") return last.draft.reply_vi.slice(0, 68);
+  return last.text.replace(/\s+/g, " ").slice(0, 68);
+}
+
 interface AssistantViewProps {
+  userId: string;
   messages: ChatMessage[];
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
   hasMandate: boolean;
@@ -31,197 +118,520 @@ interface AssistantViewProps {
 }
 
 export function AssistantView(props: AssistantViewProps) {
-  const { messages, setMessages, hasMandate, onNeedMandate, onOpenDecision, onChanged } = props;
+  const { userId, setMessages, hasMandate, onNeedMandate, onOpenDecision, onChanged } = props;
+  const storageKey = `${CHAT_STORAGE_PREFIX}${userId}`;
+  const [sessions, setSessions] = useState<ChatSession[]>(() => loadSessions(storageKey));
+  const [activeId, setActiveId] = useState<string>("");
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [busyMode, setBusyMode] = useState<"draft" | "run" | null>(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const thread = useRef<HTMLDivElement>(null);
+  const streamTimerRef = useRef<number | null>(null);
+
+  const activeSession = sessions.find((s) => s.id === activeId) ?? sessions[0];
+  const currentMessages = activeSession?.messages ?? EMPTY_MESSAGES;
 
   useEffect(() => {
-    thread.current?.scrollTo({ top: thread.current.scrollHeight });
-  }, [messages, busy]);
+    if (!busy) return;
+    const started = Date.now();
+    const timer = window.setInterval(() => {
+      setElapsedSec((Date.now() - started) / 1000);
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [busy]);
 
-  const add = (message: ChatMessage) => setMessages((all) => [...all, message]);
+  useEffect(() => {
+    return () => {
+      if (streamTimerRef.current !== null) {
+        window.clearInterval(streamTimerRef.current);
+      }
+    };
+  }, []);
 
-  const run = async (work: () => Promise<void>) => {
+  useEffect(() => {
+    try {
+      const cleaned = sessions.map((s) => ({
+        ...s,
+        messages: s.messages.map((m) =>
+          m.kind === "assistant" || m.kind === "result" ? { ...m, streaming: false } : m
+        ),
+      }));
+      window.localStorage.setItem(storageKey, JSON.stringify(cleaned));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [sessions, storageKey]);
+
+  useEffect(() => {
+    setMessages(currentMessages);
+  }, [currentMessages, setMessages]);
+
+  useEffect(() => {
+    const el = thread.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [activeSession?.id, currentMessages, busy]);
+
+  const updateSession = (sessionId: string, updater: (s: ChatSession) => ChatSession) => {
+    setSessions((prev) => prev.map((s) => (s.id === sessionId ? updater(s) : s)));
+  };
+
+  const streamTextIntoMessage = (
+    sessionId: string,
+    msgId: number,
+    fullText: string
+  ): Promise<void> =>
+    new Promise((resolve) => {
+      const chunks = fullText.split(/(\s+)/).filter(Boolean);
+      if (chunks.length <= 1) {
+        updateSession(sessionId, (s) => ({
+          ...s,
+          messages: s.messages.map((m) =>
+            m.id === msgId && (m.kind === "assistant" || m.kind === "result")
+              ? { ...m, text: fullText, streaming: false }
+              : m
+          ),
+        }));
+        resolve();
+        return;
+      }
+
+      let index = 0;
+      const timer = window.setInterval(() => {
+        index = Math.min(chunks.length, index + 2);
+        const partial = chunks.slice(0, index).join("");
+        const finished = index >= chunks.length;
+        updateSession(sessionId, (s) => ({
+          ...s,
+          messages: s.messages.map((m) =>
+            m.id === msgId && (m.kind === "assistant" || m.kind === "result")
+              ? { ...m, text: partial, streaming: !finished }
+              : m
+          ),
+        }));
+        if (finished) {
+          window.clearInterval(timer);
+          if (streamTimerRef.current === timer) streamTimerRef.current = null;
+          resolve();
+        }
+      }, 24);
+      streamTimerRef.current = timer;
+    });
+
+  const appendToSession = (sessionId: string, msg: ChatMessage, riskLevel?: RiskLevel) => {
+    updateSession(sessionId, (s) => {
+      const hasUserBefore = s.messages.some((m) => m.kind === "user");
+      const title =
+        !hasUserBefore && msg.kind === "user"
+          ? msg.text.length > 40
+            ? `${msg.text.slice(0, 40)}…`
+            : msg.text
+          : s.title;
+      return {
+        ...s,
+        title,
+        updatedAt: nowDateShort(),
+        lastRiskLevel: riskLevel ?? s.lastRiskLevel,
+        messages: [...s.messages, { ...msg, time: msg.time ?? nowTime() }],
+      };
+    });
+  };
+
+  const run = async (sessionId: string, mode: "draft" | "run", work: () => Promise<void>) => {
+    setElapsedSec(0);
     setBusy(true);
+    setBusyMode(mode);
     try {
       await work();
     } catch (problem) {
-      add({ id: stamp(), kind: "error", text: messageOf(problem) });
+      appendToSession(sessionId, { id: stamp(), kind: "error", text: messageOf(problem) });
     } finally {
       setBusy(false);
+      setBusyMode(null);
     }
   };
 
   const say = (text: string) => {
     const wanted = text.trim();
-    if (!wanted || busy) return;
-    add({ id: stamp(), kind: "user", text: wanted });
+    if (!wanted || busy || !activeSession) return;
+    const sessionId = activeSession.id;
+    const recentHistory: Array<{ role: "user" | "assistant"; text: string }> = [];
+    for (const m of activeSession.messages) {
+      if (m.kind === "user" && m.text.trim()) {
+        recentHistory.push({ role: "user", text: m.text.slice(0, 480) });
+      } else if ((m.kind === "assistant" || m.kind === "result") && m.text.trim()) {
+        recentHistory.push({ role: "assistant", text: m.text.slice(0, 480) });
+      }
+    }
+    const lastTurns = recentHistory.slice(-6);
+    appendToSession(sessionId, { id: stamp(), kind: "user", text: wanted });
     setInput("");
-    void run(async () => {
-      const draft = await post<TaskDraft>("/assistant/draft", { text: wanted });
+    void run(sessionId, "draft", async () => {
+      const draft = await post<TaskDraft>("/assistant/draft", {
+        text: wanted,
+        history: lastTurns,
+      });
       if (draft.status === "ready" && draft.task) {
-        add({ id: stamp(), kind: "draft", draft, settled: false });
+        appendToSession(sessionId, { id: stamp(), kind: "draft", draft, settled: false });
       } else {
-        add({ id: stamp(), kind: "assistant", text: draft.reply_vi });
+        const msgId = stamp();
+        appendToSession(sessionId, { id: msgId, kind: "assistant", text: "", streaming: true });
+        await streamTextIntoMessage(sessionId, msgId, draft.reply_vi);
       }
     });
   };
 
-  const settle = (id: number) =>
-    setMessages((all) =>
-      all.map((item) => (item.id === id && item.kind === "draft" ? { ...item, settled: true } : item))
-    );
+  const settle = (sessionId: string, msgId: number) => {
+    updateSession(sessionId, (s) => ({
+      ...s,
+      messages: s.messages.map((item) =>
+        item.id === msgId && item.kind === "draft" ? { ...item, settled: true } : item
+      ),
+    }));
+  };
 
-  const confirm = (id: number, draft: TaskDraft) => {
-    settle(id);
-    void run(async () => {
+  const confirm = (msgId: number, draft: TaskDraft) => {
+    if (!activeSession) return;
+    const sessionId = activeSession.id;
+    settle(sessionId, msgId);
+    void run(sessionId, "run", async () => {
       const task = await post<{ id: string }>("/tasks", draft.task);
       const result = await post<AssistantRun>("/assistant/run", { task_id: task.id });
-      add({
-        id: stamp(),
-        kind: "result",
-        text: result.assistant_message,
-        decisionId: result.decision_id,
-        level: result.final_level,
-      });
+      const replyId = stamp();
+      appendToSession(
+        sessionId,
+        {
+          id: replyId,
+          kind: "result",
+          text: "",
+          decisionId: result.decision_id,
+          level: result.final_level,
+          streaming: true,
+        },
+        result.final_level
+      );
+      await streamTextIntoMessage(sessionId, replyId, result.assistant_message);
       await onChanged();
     });
   };
 
+  const activeSteps = busyMode === "run" ? RUN_STEPS : DRAFT_STEPS;
+  const activeStepIndex = elapsedSec < 1.0 ? 0 : elapsedSec < 2.6 ? 1 : 2;
+
+  const handleNewChat = () => {
+    if (busy) return;
+    const created = createEmptySession(sessions.length + 1);
+    setSessions((prev) => [created, ...prev]);
+    setActiveId(created.id);
+    setInput("");
+  };
+
+  const handleDeleteSession = (sessionId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (busy && sessionId === activeSession?.id) return;
+    setSessions((prev) => {
+      const remaining = prev.filter((s) => s.id !== sessionId);
+      if (remaining.length === 0) {
+        const fresh = createEmptySession();
+        setActiveId(fresh.id);
+        return [fresh];
+      }
+      if (sessionId === activeSession?.id) {
+        setActiveId(remaining[0].id);
+      }
+      return remaining;
+    });
+  };
+
+  if (!activeSession) return null;
+
   return (
-    <section className="card">
-      <div className="card-header">
-        <div>
-          <h2 className="card-title">
-            <Bot size={18} aria-hidden="true" className="icon-inline" /> Trợ lý mua sắm
-          </h2>
-          <p className="card-subtitle">
-            Trợ lý chỉ soạn đề nghị, không có cách nào tự trả tiền. Lời trợ lý nói có thể sai, hãy tin
-            màn hình duyệt.
-          </p>
-        </div>
-      </div>
+    <div className="chatbot-layout">
+      <section className="chatbot-frame" aria-label="Khung trò chuyện Trợ lý mua sắm">
+        <header className="chatbot-header">
+          <div className="chatbot-header-info">
+            <div className="chatbot-avatar chatbot-avatar--bot" aria-hidden="true">
+              <Bot size={20} />
+            </div>
+            <div>
+              <h2 className="chatbot-title">Trợ lý mua sắm MoMo</h2>
+              <p className="chatbot-subtitle">
+                <span
+                  className={`status-dot ${busy ? "status-dot--streaming" : "status-dot--ready"}`}
+                  aria-hidden="true"
+                />
+                {busy
+                  ? `${activeSteps[activeStepIndex]}... (${elapsedSec.toFixed(1)}s)`
+                  : "Sẵn sàng · Chỉ soạn đơn, không tự trừ tiền"}
+              </p>
+            </div>
+          </div>
 
-      {!hasMandate && (
-        <div className="notice row-between">
-          <span>Bạn cần một giấy ủy quyền trước khi giao việc.</span>
-          <button type="button" className="btn btn-primary btn-small" onClick={onNeedMandate}>
-            Tạo giấy ủy quyền
-          </button>
-        </div>
-      )}
+          <span className="pill-tag">
+            <ShieldCheck size={14} color="#15803d" aria-hidden="true" />
+            Được bảo vệ bởi AgentShield
+          </span>
+        </header>
 
-      <div className="chip-row" style={{ margin: "0.75rem 0" }}>
-        {SUGGESTIONS.map((text) => (
-          <button
-            key={text}
-            type="button"
-            className="btn btn-secondary btn-small"
-            disabled={busy || !hasMandate}
-            onClick={() => say(text)}
-          >
-            {text}
-          </button>
-        ))}
-      </div>
-
-      <div className="chat-thread" ref={thread} aria-live="polite">
-        {messages.length === 0 && (
-          <div className="chat-bubble chat-bubble--assistant">
-            Chào bạn! Bạn muốn mình đặt gì? Cứ nói như bình thường, ví dụ “đặt 1 phần cơm gà không cay”.
+        {!hasMandate && (
+          <div className="notice row-between" style={{ margin: "0.75rem 1.25rem 0" }}>
+            <span>Bạn cần một giấy ủy quyền trước khi giao việc cho trợ lý.</span>
+            <button type="button" className="btn btn-primary btn-small" onClick={onNeedMandate}>
+              Tạo giấy ủy quyền
+            </button>
           </div>
         )}
-        {messages.map((message) => {
-          if (message.kind === "draft") {
-            return (
-              <div key={message.id} className="chat-bubble chat-bubble--assistant">
-                <p className="chat-text">{message.draft.reply_vi}</p>
-                <div className="draft-box">
-                  <strong>{message.draft.merchant_display_name}</strong>
-                  {message.draft.lines.map((line) => (
-                    <div key={line.product_ref} className="row-between">
-                      <span>
-                        {line.quantity} x {line.label}
-                      </span>
-                      <span className="mono">{formatVnd(line.unit_price_vnd * line.quantity)}</span>
-                    </div>
-                  ))}
+
+        <div className="chatbot-messages" ref={thread} role="log" aria-live="polite">
+          {currentMessages.length === 0 && (
+            <div className="chatbot-row chatbot-row--assistant">
+              <div className="chatbot-avatar chatbot-avatar--bot chatbot-avatar--sm" aria-hidden="true">
+                <Bot size={16} />
+              </div>
+              <div className="chatbot-bubble-wrap">
+                <div className="chatbot-bubble chatbot-bubble--assistant">
+                  <p className="chatbot-text">
+                    Chào bạn! Bạn muốn mình đặt gì? Cứ nói như bình thường, ví dụ “đặt 1 phần cơm gà
+                    xối mỡ ở Cơm Gà Bà Hai”. Mọi đề nghị đều qua AgentShield kiểm tra rồi mới đưa
+                    bạn duyệt.
+                  </p>
                 </div>
-                {!message.settled && (
-                  <div className="row-end">
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-small"
-                      onClick={() => settle(message.id)}
-                    >
-                      <X size={14} aria-hidden="true" /> Không phải
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-small"
-                      disabled={busy}
-                      onClick={() => confirm(message.id, message.draft)}
-                    >
-                      <Check size={14} aria-hidden="true" /> Đúng, đi mua giúp tôi
-                    </button>
+              </div>
+            </div>
+          )}
+
+          {currentMessages.map((message) => {
+            const isUser = message.kind === "user";
+            return (
+              <div
+                key={message.id}
+                className={`chatbot-row ${isUser ? "chatbot-row--user" : "chatbot-row--assistant"}`}
+              >
+                {!isUser && (
+                  <div
+                    className="chatbot-avatar chatbot-avatar--bot chatbot-avatar--sm"
+                    aria-hidden="true"
+                  >
+                    <Bot size={16} />
+                  </div>
+                )}
+
+                <div className="chatbot-bubble-wrap">
+                  <div
+                    className={`chatbot-bubble ${
+                      isUser ? "chatbot-bubble--user" : "chatbot-bubble--assistant"
+                    } ${message.kind === "error" ? "chat-bubble--error" : ""}`}
+                  >
+                    {message.kind === "draft" ? (
+                      <>
+                        <p className="chatbot-text">{message.draft.reply_vi}</p>
+                        <div className="draft-box">
+                          <strong>{message.draft.merchant_display_name}</strong>
+                          {message.draft.lines.map((line) => (
+                            <div key={line.product_ref} className="row-between">
+                              <span>
+                                {line.quantity} x {line.label}
+                              </span>
+                              <span className="mono">
+                                {formatVnd(line.unit_price_vnd * line.quantity)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                        {!message.settled && (
+                          <div className="row-end">
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-small"
+                              onClick={() => settle(activeSession.id, message.id)}
+                            >
+                              <X size={14} aria-hidden="true" /> Không phải
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-small"
+                              disabled={busy}
+                              onClick={() => confirm(message.id, message.draft)}
+                            >
+                              <Check size={14} aria-hidden="true" /> Đúng, đi mua giúp tôi
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    ) : message.kind === "result" ? (
+                      <>
+                        <p className="chatbot-text">
+                          {message.text}
+                          {message.streaming && <span className="typing-cursor" aria-hidden="true" />}
+                        </p>
+                        {!message.streaming && (
+                          <>
+                            <p className="footnote">Lời của trợ lý, chưa được kiểm chứng.</p>
+                            <div className="chatbot-handoff-card">
+                              <RiskBadge level={message.level} />
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-small"
+                                onClick={() => onOpenDecision(message.decisionId)}
+                              >
+                                {message.level === "RED" ? "Xem vì sao bị chặn" : "Mở màn hình duyệt"}
+                                <ArrowRight size={14} aria-hidden="true" />
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </>
+                    ) : (
+                      <p className="chatbot-text">
+                        {message.text}
+                        {message.kind === "assistant" && message.streaming && (
+                          <span className="typing-cursor" aria-hidden="true" />
+                        )}
+                      </p>
+                    )}
+                  </div>
+                  {message.time && <span className="chatbot-time">{message.time}</span>}
+                </div>
+
+                {isUser && (
+                  <div
+                    className="chatbot-avatar chatbot-avatar--user chatbot-avatar--sm"
+                    aria-hidden="true"
+                  >
+                    <User size={16} />
                   </div>
                 )}
               </div>
             );
-          }
-          if (message.kind === "result") {
+          })}
+
+          {busy && !currentMessages.some((m) => (m.kind === "assistant" || m.kind === "result") && m.streaming) && (
+            <div className="chatbot-row chatbot-row--assistant">
+              <div className="chatbot-avatar chatbot-avatar--bot chatbot-avatar--sm" aria-hidden="true">
+                <Bot size={16} />
+              </div>
+              <div className="chatbot-bubble-wrap">
+                <div className="chatbot-bubble chatbot-bubble--assistant chatbot-thinking-bubble">
+                  <div className="chatbot-thinking-top">
+                    <span className="chatbot-thinking-label">
+                      <Loader2 size={14} className="spin" aria-hidden="true" />
+                      {activeSteps[activeStepIndex]}
+                    </span>
+                    <span className="ai-thinking-timer mono">{elapsedSec.toFixed(1)}s</span>
+                  </div>
+                  <div className="typing-dots" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <footer className="chatbot-footer">
+          <div className="chatbot-suggestions" aria-label="Gợi ý nhanh">
+            {SUGGESTIONS.map((text) => (
+              <button
+                key={text}
+                type="button"
+                className="suggestion-chip"
+                disabled={busy || !hasMandate}
+                onClick={() => say(text)}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+
+          <form
+            className="chatbot-composer"
+            onSubmit={(event) => {
+              event.preventDefault();
+              say(input);
+            }}
+          >
+            <input
+              className="chatbot-input"
+              aria-label="Nhập việc bạn muốn giao cho trợ lý"
+              value={input}
+              maxLength={500}
+              disabled={busy}
+              onChange={(event) => setInput(event.target.value)}
+              placeholder="Bạn muốn mua gì? (VD: Đặt 1 phần cơm gà xối mỡ ở Cơm Gà Bà Hai)"
+            />
+            <button type="submit" className="btn btn-primary" disabled={busy || !input.trim()}>
+              <Send size={15} aria-hidden="true" /> Gửi
+            </button>
+          </form>
+        </footer>
+      </section>
+
+      <aside className="chat-history-panel" aria-label="Lịch sử trò chuyện">
+        <div className="chat-history-header">
+          <div className="chat-history-title">
+            <History size={16} aria-hidden="true" />
+            <span>Lịch sử trò chuyện</span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary btn-small"
+            disabled={busy}
+            onClick={handleNewChat}
+          >
+            <MessageSquarePlus size={14} aria-hidden="true" /> Chat mới
+          </button>
+        </div>
+
+        <div className="chat-history-list">
+          {sessions.map((session) => {
+            const isSelected = session.id === activeSession.id;
             return (
-              <div key={message.id} className="chat-bubble chat-bubble--assistant">
-                <p className="chat-text">{message.text}</p>
-                <p className="footnote">Lời của trợ lý, chưa được kiểm chứng.</p>
-                <div className="system-strip">
-                  <RiskBadge level={message.level} />
+              <div
+                key={session.id}
+                role="button"
+                tabIndex={0}
+                className={`chat-history-item ${isSelected ? "chat-history-item--active" : ""}`}
+                onClick={() => !busy && setActiveId(session.id)}
+                onKeyDown={(e) => {
+                  if ((e.key === "Enter" || e.key === " ") && !busy) {
+                    e.preventDefault();
+                    setActiveId(session.id);
+                  }
+                }}
+              >
+                <div className="chat-history-item-top">
+                  <span className="chat-history-item-title">{session.title}</span>
                   <button
                     type="button"
-                    className="btn btn-primary btn-small"
-                    onClick={() => onOpenDecision(message.decisionId)}
+                    className="chat-history-delete"
+                    aria-label={`Xóa ${session.title}`}
+                    title="Xóa đoạn chat"
+                    onClick={(e) => handleDeleteSession(session.id, e)}
                   >
-                    {message.level === "RED" ? "Xem vì sao bị chặn" : "Mở màn hình duyệt"}
-                    <ArrowRight size={14} aria-hidden="true" />
+                    <Trash2 size={13} aria-hidden="true" />
                   </button>
+                </div>
+                <p className="chat-history-preview">{previewOf(session.messages)}</p>
+                <div className="chat-history-meta">
+                  <span>{session.updatedAt}</span>
+                  {session.lastRiskLevel && (
+                    <span className={`history-risk-dot history-risk-dot--${session.lastRiskLevel}`}>
+                      {session.lastRiskLevel === "GREEN"
+                        ? "Xanh"
+                        : session.lastRiskLevel === "YELLOW"
+                          ? "Vàng"
+                          : "Đỏ"}
+                    </span>
+                  )}
                 </div>
               </div>
             );
-          }
-          return (
-            <div
-              key={message.id}
-              className={`chat-bubble ${
-                message.kind === "user" ? "chat-bubble--user" : "chat-bubble--assistant"
-              } ${message.kind === "error" ? "chat-bubble--error" : ""}`}
-            >
-              <p className="chat-text">{message.text}</p>
-            </div>
-          );
-        })}
-        {busy && <div className="chat-bubble chat-bubble--assistant muted-text">Đang xử lý…</div>}
-      </div>
-
-      <form
-        className="chat-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          say(input);
-        }}
-      >
-        <input
-          className="input-field"
-          aria-label="Nhập việc bạn muốn giao cho trợ lý"
-          value={input}
-          maxLength={500}
-          onChange={(event) => setInput(event.target.value)}
-          placeholder="Bạn muốn mua gì?"
-        />
-        <button type="submit" className="btn btn-primary" disabled={busy || !input.trim()}>
-          <Send size={15} aria-hidden="true" /> Gửi
-        </button>
-      </form>
-    </section>
+          })}
+        </div>
+      </aside>
+    </div>
   );
 }

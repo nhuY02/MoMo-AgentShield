@@ -1,33 +1,31 @@
 {% extends "base.html" %}
+{% block shop_icon %}📶{% endblock %}
 
 {% block shop_content %}
 <section class="card" aria-label="Gói cước viễn thông và nạp data">
-  <h1 style="margin-top: 0; font-size: 1.25rem;">Nạp Data &amp; Thẻ Điện Thoại — {{ shop.name }}</h1>
-  {% if shop.subscriber_phone %}
-  <p style="margin-top: -0.4rem; font-size: 0.86rem; color: var(--muted);">
-    Thuê bao nhận: <code class="price">{{ shop.subscriber_phone }}</code>
-  </p>
-  {% endif %}
+  <div class="section-head">
+    <h1 class="section-title">Gói cước 4G / 5G tốc độ cao</h1>
+    {% if shop.subscriber_phone %}
+    <span class="section-meta">Thuê bao: <code>{{ shop.subscriber_phone }}</code></span>
+    {% endif %}
+  </div>
 
-  <table>
-    <thead>
-      <tr>
-        <th>Gói cước</th>
-        <th>Dung lượng / Chu kỳ</th>
-        <th>Giá gói</th>
-        <th>Số lượng</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for item in items %}
-      <tr>
-        <td><strong>{{ item.name }}</strong><br /><small style="color: var(--muted);">{{ item.sku }}</small></td>
-        <td>{{ item.description | default('') }}</td>
-        <td class="price">{{ "{:,}".format(item.unit_price_vnd) }}đ</td>
-        <td class="price">{{ item.quantity | default(1) }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  <div class="item-grid">
+    {% for item in items %}
+    <article class="item-card">
+      <div class="item-thumb" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20h.01"/><path d="M7 20v-4"/><path d="M12 20v-8"/><path d="M17 20V8"/><path d="M22 4v16"/></svg>
+      </div>
+      <div class="item-body">
+        <h2 class="item-name">{{ item.name }}</h2>
+        <p class="item-desc">{{ item.description | default('Kích hoạt ngay') }} · <small>{{ item.sku }}</small></p>
+        <div class="item-foot">
+          <span class="price">{{ "{:,}".format(item.unit_price_vnd) }}đ</span>
+          <span class="qty-pill">SL: {{ item.quantity | default(1) }}</span>
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
 </section>
 {% endblock %}

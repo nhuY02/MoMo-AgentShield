@@ -13,3 +13,4 @@ htmlcov/
 reports/
 node_modules/
 dist/
+submission/*.zip

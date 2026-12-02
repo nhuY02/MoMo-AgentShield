@@ -1,4 +1,4 @@
-import { Bot, FileCheck2, FlaskConical, KeyRound, ShieldCheck, ShieldOff, Wallet as WalletIcon } from "lucide-react";
+import { Bot, FileCheck2, FlaskConical, ShieldCheck, ShieldOff, Wallet as WalletIcon } from "lucide-react";
 import type { Agent, AgentMode, DecisionSummary, Mandate, Wallet } from "../types/contracts";
 import { formatTime, formatVnd, labelCategory, labelMode, labelOfferState } from "../utils/format";
 import { RiskBadge } from "./RiskBadge";
@@ -77,19 +77,15 @@ export function WalletView(props: WalletViewProps) {
         </section>
 
         <section className="card">
-          <h2 className="card-title">Trợ lý đã kết nối</h2>
+          <h2 className="card-title">Trợ lý AI đã kết nối</h2>
           <p className="card-subtitle">
-            Mỗi trợ lý có khóa riêng. Bị chặn liên tiếp thì tự chuyển sang duyệt tay.
+            Trợ lý chỉ soạn đơn giúp bạn. Nếu có bất thường liên tiếp sẽ tự chuyển sang duyệt tay.
           </p>
           <div className="stack-sm" style={{ marginTop: "0.75rem" }}>
             {agents.map((agent) => (
               <div key={agent.id} className="review-row">
                 <div>
                   <div className="field-value">{agent.display_name}</div>
-                  <div className="muted-text mono">
-                    <KeyRound size={12} aria-hidden="true" className="icon-inline" />
-                    {agent.key_id}
-                  </div>
                   <div className="muted-text">{labelMode(agent.mode)}</div>
                 </div>
                 <button

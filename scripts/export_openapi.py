@@ -14,7 +14,12 @@ DESTINATION = ROOT / "docs" / "openapi.yaml"
 
 
 def render() -> str:
-    return json.dumps(create_app().openapi(), ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    return (
+        json.dumps(
+            create_app(expose_docs=True).openapi(), ensure_ascii=False, indent=2, sort_keys=True
+        )
+        + "\n"
+    )
 
 
 def main() -> None:

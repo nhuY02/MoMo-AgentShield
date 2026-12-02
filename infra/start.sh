@@ -7,4 +7,8 @@ if [ -n "${AGENTSHIELD_MIGRATION_DATABASE_URL:-}" ]; then
 fi
 # The server itself never needs the owner's connection string.
 unset AGENTSHIELD_MIGRATION_DATABASE_URL
+echo "======================================================"
+echo "  MoMo AgentShield ready: ${AGENTSHIELD_WEBAUTHN_ORIGIN:-https://localhost:8443}"
+echo "  API Docs (Swagger):     ${AGENTSHIELD_WEBAUTHN_ORIGIN:-https://localhost:8443}/docs"
+echo "======================================================"
 exec uvicorn app.api.main:app --host 0.0.0.0 --port "${PORT:-8000}" --no-proxy-headers

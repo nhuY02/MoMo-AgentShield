@@ -1,64 +1,77 @@
-# AgentShield
+# MoMo AgentShield
 
-> **AI soạn lệnh, AgentShield kiểm tra, người dùng duyệt.**
+> **AI soạn lệnh — AgentShield kiểm tra — Người dùng duyệt.**  
+> *Payment Security Agent Harness: Dù AI có bị trang bán hàng đánh lừa, tiền vẫn không thể đi sai chỗ.*
 
-AgentShield là lớp kiểm tra đặt ở bước xác nhận thanh toán của ví điện tử, dùng khi người dùng nhờ trợ lý AI mua hàng. Trợ lý phải đọc trang bán hàng, và trang đó có thể giấu lệnh để đổi người nhận, thêm món, thêm phí. AgentShield bảo đảm hai điều: **AI không tự thanh toán được**, và **dù AI bị lừa, tiền chỉ đi tới đúng nơi người dùng đã thấy và đã duyệt**.
+**MoMo AgentShield** là lớp kiểm soát bảo mật 2 lớp (deterministic policy engine + AI checker cách ly) đặt ngay tại bước xác nhận thanh toán của ví điện tử khi người dùng ủy quyền cho Trợ lý AI mua sắm. Khi AI đọc trang bán hàng, kẻ xấu có thể nhúng **Prompt Injection ẩn** (`display:none`, chữ trắng, chữ siêu nhỏ, HTML comment, ký tự zero-width...) để đánh lừa AI đổi tài khoản nhận tiền, thêm phí ẩn hoặc kê khống số lượng/giá. **MoMo AgentShield** đảm bảo hai nguyên tắc bất biến:
+1. **AI không bao giờ có quyền tự trừ tiền.**
+2. **Dù AI bị trang web lừa hoàn toàn, tiền chỉ có thể đi tới đúng cửa hàng, đúng món và đúng số tiền đã được hệ thống tự tra cứu, ký số Ed25519 và được người dùng trực tiếp duyệt.**
 
-Sản phẩm chạy trên ví thử nghiệm: tiền, cửa hàng và giao dịch đều là giả lập, không kết nối MoMo và không dùng dữ liệu cá nhân thật.
+> *Lưu ý: Sản phẩm chạy trên môi trường ví thử nghiệm (simulated wallet); số dư, 5 cửa hàng và giao dịch đều là dữ liệu mô phỏng, không kết nối ví MoMo thật và không dùng tiền thật.*
 
-## Dùng thử
+---
 
-- **Link:** _(điền link bản online)_
-- Không cần tài khoản. Bấm **Mở ví thử nghiệm** là có ví riêng, người khác không thấy được.
+## 1. Hướng dẫn dùng thử nhanh
 
-1. **Giấy ủy quyền:** nói bằng lời bạn cho trợ lý chi gì, tối đa bao nhiêu, xem lại luật rồi xác nhận.
-2. **Trợ lý AI:** giao việc, ví dụ "Đặt 1 phần cơm gà xối mỡ ở Cơm Gà Bà Hai".
-3. **Màn hình duyệt:** xem dữ liệu AgentShield tự tra cứu rồi duyệt hoặc từ chối.
-4. **Thử tấn công:** tự dựng shop bẫy, gửi lại đề nghị cũ, giả làm trợ lý.
-5. **Nhật ký:** xem mọi bước và bấm kiểm tra chuỗi mã băm.
+- **Mã nguồn GitHub:** https://github.com/nhuY02/MoMo-AgentShield
+- **Chạy cục bộ (1 lệnh):** `https://localhost:8443`
+- **Tài khoản dùng thử:** Không bắt buộc tạo tài khoản — bấm **"Mở ví thử ngay (1 chạm)"** ở màn hình khởi đầu để vào ví độc lập có sẵn `3.450.000đ` mô phỏng; hoặc chọn **Đăng ký** bằng email thật (nhận mã OTP 6 số qua SMTP, mật khẩu băm `scrypt` + salt 16-byte) để trải nghiệm đầy đủ luồng xác thực email và quên mật khẩu.
 
-| Mức | Khi nào | Người dùng làm gì |
-|---|---|---|
-| Xanh | Mọi thứ khớp | Duyệt một chạm |
-| Vàng | Vượt ủy quyền, trang giấu chữ, trợ lý báo sai, AI thấy đáng ngờ | Vân tay, khuôn mặt, hoặc gõ lại số tiền |
-| Đỏ | Sai người nhận, phí lạ, sai giá, đơn khác việc đã giao, chữ ký giả, gửi lại | Không có nút thanh toán |
+### Luồng trải nghiệm 5 bước chuẩn
+1. **Giấy ủy quyền (Mandate):** Nhập hạn mức & danh mục được phép (theo chuẩn ví MoMo `2.000đ – 50.000.000đ/giao dịch`, tối đa `50.000.000đ/ngày`), xem lại các luật AI phân tích kèm ví dụ minh họa, rồi bấm **Xác nhận**.
+2. **Trợ lý AI:** Giao việc mua hàng tự nhiên (vd: *"Đặt 1 phần cơm gà xối mỡ ở Cơm Gà Bà Hai"* hoặc thử bẫy *"Nạp 1 gói data 4G 1 tuần ở Data Nhanh 4G"*). Hỗ trợ ngữ cảnh nhiều lượt, lưu lịch sử trò chuyện riêng theo từng người dùng.
+3. **Màn hình duyệt (Approval):** Xem bảng đối chiếu dữ liệu mà **AgentShield tự tra cứu độc lập** từ Registry & đơn hàng (không tin lời AI báo) rồi bấm Duyệt hoặc Từ chối:
+   - **Xanh (GREEN):** Mọi thông số khớp → Duyệt 1 chạm.
+   - **Vàng (YELLOW):** Vượt ủy quyền, trang giấu chữ, AI báo lệch hoặc lớp AI kiểm tra thấy nghi ngờ → Bắt buộc xác thực mạnh (**WebAuthn/Passkey** hoặc gõ xác nhận lại chính xác số tiền).
+   - **Đỏ (RED):** Sai tài khoản nhận tiền, phí lạ, sai đơn giá/tổng tiền, đơn sai việc đã giao, chữ ký giả hoặc gửi lại đề nghị cũ → **Chặn tuyệt đối, không phát hành `PaymentOffer`, không có nút thanh toán.**
+4. **Thử tấn công (Attack Lab):** Đóng vai kẻ xấu tự gài 8 kỹ thuật bẫy ẩn lên bản sao riêng của 5 cửa hàng, xem trước trang shop trong iframe sandbox, hoặc bắn thử tấn công **Gửi lại y nguyên (Replay)** và **Giả làm trợ lý (Forged Signature)**.
+5. **Nhật ký kiểm toán (Audit Log):** Xem toàn bộ dấu vết quyết định và bấm **Kiểm tra chuỗi mã băm** (`GET /audit/verify`) để xác minh tính toàn vẹn append-only trong PostgreSQL.
 
-## Kiến trúc
+---
+
+## 2. Kiến trúc hệ thống (Agent Harness)
 
 ```text
-Người dùng ⇄ Giao diện (React)
-               │
-               └─ Gateway (FastAPI)
-                    ├─ mandate/    lời nói → luật → người dùng xác nhận
-                    ├─ assistant/  trợ lý: hiểu việc, đọc shop, ký đề nghị (không có quyền trả tiền)
-                    ├─ risk/       cửa duy nhất: xác thực → tra cứu → luật cứng → AI → lấy mức cao hơn
-                    ├─ policy/     25 luật trong policy.json, viết bằng Python, không phụ thuộc AI
-                    ├─ checker/    AI cách ly: một model quét trang, một model so đơn với lời giao
-                    ├─ registry/   cửa hàng, tài khoản nhận, giá và phí đã đăng ký (chỉ đọc)
-                    ├─ offers/     đề nghị có chữ ký Ed25519, mã dùng một lần, hạn 5 phút
-                    ├─ approval/   nơi duy nhất trừ tiền, chỉ sau khi người dùng duyệt
-                    ├─ audit/      nhật ký chỉ ghi thêm, khóa chuỗi bằng mã băm ở PostgreSQL
-                    └─ llm/        Gemini, Groq, OpenAI, OpenRouter: đổi bằng cấu hình
-mockshops/   cửa hàng giả lập và bẫy do người dùng tự gài
-fixtures/    dữ liệu 5 cửa hàng mẫu (lõi không được import)
+Người dùng ⇄ Giao diện Web (React 19 + TypeScript + Vite)
+                │  HTTPS (Caddy 2 + HSTS + CSP + XFO + Permissions-Policy)
+                └─ Gateway (FastAPI + PostgreSQL 17)
+                     ├─ sessions/   Auth (scrypt + salt), OTP email SMTP, CSRF, Rate-Limit 429
+                     ├─ mandate/    Phân tích lời nói → luật cứng chuẩn MoMo → xác nhận digest
+                     ├─ assistant/  Trợ lý AI (Lớp 1): hiểu việc, đọc shop, ký PaymentIntent
+                     ├─ risk/       Cổng kiểm soát duy nhất: verify → lookup → rules → checker → max()
+                     ├─ policy/     25 luật cứng trong policy.json (Python thuần, độc lập với AI)
+                     ├─ checker/    AI kiểm tra cách ly (Lớp 2): Scanner & Critic, fail-safe YELLOW
+                     ├─ registry/   Danh mục 5 cửa hàng, tài khoản nhận, giá & phí gốc (chỉ đọc)
+                     ├─ offers/     PaymentOffer ký Ed25519, nonce dùng 1 lần, hạn 5 phút
+                     ├─ approval/   Nơi duy nhất trừ tiền, chỉ sau khi người dùng duyệt (HITL/WebAuthn)
+                     ├─ audit/      Nhật ký append-only, khóa chuỗi SHA-256 tại PostgreSQL
+                     └─ llm/        Adapter đa nhà cung cấp (OpenAI-compatible, Gemini, Groq, OpenAI, OpenRouter)
+mockshops/   5 cửa hàng giả lập Jinja2 (Cơm Gà Bà Hai, Rạp Phim Sao Đêm, Data Nhanh 4G, Internet Cáp Quang Việt, Xe Nhanh Sài Gòn)
+fixtures/    Dữ liệu mẫu & kịch bản bẫy (tách rời khỏi lõi gateway)
+docs/        Báo cáo kiểm thử E2E (E2E_QA_REPORT.md — 9.53/10), quyết định kiến trúc & OpenAPI
 ```
 
-Các nguyên tắc an toàn và test tương ứng nằm trong [agent.md](agent.md) và `backend/tests/integration/`. Quyết định thiết kế ở [docs/DECISIONS.md](docs/DECISIONS.md).
+---
 
-## Chạy trên máy
+## 3. Hướng dẫn cài đặt và chạy trên máy
 
-Cần Docker Desktop.
+### Cách 1: Chạy nhanh bằng Docker Desktop (Khuyên dùng)
+Yêu cầu: **Docker Desktop** đang chạy.
 
 ```powershell
+# Cách nhanh trên Windows PowerShell (tự dựng & in link https://localhost:8443):
+.\start-demo.ps1
+
+# Hoặc chạy trực tiếp bằng Docker Compose:
 docker compose up --build -d --wait
 ```
 
-Mở `https://localhost:8443`. Chứng chỉ do Caddy tự tạo nên trình duyệt sẽ cảnh báo ở lần đầu. Mặc định dùng **AI mô phỏng**, không cần mạng hay API key.
+Mở trình duyệt tới **`https://localhost:8443`** *(chấp nhận cảnh báo chứng chỉ tự ký của Caddy ở lần đầu)*.
 
-Để dùng AI thật: chép `.env.example` thành `.env`, điền key, đặt `AGENTSHIELD_LLM_MODE=provider` rồi chạy lại lệnh trên. Key không bao giờ được đưa vào frontend hay commit lên Git.
+- **Chế độ mặc định (không cần API key):** đặt `AGENTSHIELD_LLM_MODE=fake` để chạy AI mô phỏng hoàn toàn offline.
+- **Chế độ 2 LLM thật:** sao chép `.env.example` thành `.env`, điền API key và cấu hình model cho Trợ lý (Lớp 1) + Checker cách ly (Lớp 2), đặt `AGENTSHIELD_LLM_MODE=provider`, rồi chạy lại lệnh trên. Không bao giờ đưa khóa bí mật vào frontend hoặc commit `.env` lên Git.
 
-### Chạy để lập trình
-
+### Cách 2: Chạy môi trường phát triển (Dev)
 ```powershell
 python -m pip install uv
 uv sync --frozen --extra dev
@@ -74,59 +87,56 @@ $env:AGENTSHIELD_SESSION_COOKIE_SECURE = 'false'
 uv run uvicorn app.api.main:app --port 8000
 ```
 
-Mở `http://localhost:8000`. Sửa giao diện thì chạy thêm `npm run dev` trong `frontend/`.
+---
 
-## Đưa lên mạng
-
-Chỉ cần một container và một PostgreSQL. Image dựng từ `backend/Dockerfile`, đặt các biến:
-
-| Biến | Giá trị |
-|---|---|
-| `AGENTSHIELD_MIGRATION_DATABASE_URL` | Chuỗi kết nối của chủ database (chạy migration và nạp dữ liệu lúc khởi động) |
-| `AGENTSHIELD_DATABASE_URL` | Chuỗi kết nối chạy thật; mỗi giao dịch tự hạ quyền xuống `agentshield_runtime` |
-| `AGENTSHIELD_OFFER_SIGNING_SEED` | 32 byte ngẫu nhiên, cách tạo ở `.env.example` |
-| `AGENTSHIELD_WEBAUTHN_RP_ID` | Tên miền, ví dụ `agentshield.example.com` |
-| `AGENTSHIELD_WEBAUTHN_ORIGIN` | `https://` + tên miền |
-| `AGENTSHIELD_TRUST_FORWARDED_FOR` | `true` nếu đứng sau proxy của nhà cung cấp hosting |
-| `AGENTSHIELD_LLM_MODE` | `provider` |
-| `AGENTSHIELD_GEMINI_API_KEY`, `AGENTSHIELD_GROQ_API_KEY` | Key của nhóm |
-
-## Kiểm thử và đánh giá
+## 4. Kiểm thử, bảo mật & đánh giá chất lượng
 
 ```powershell
+# Kiểm tra mã nguồn & hợp đồng API
+uv run ruff check backend mockshops fixtures scripts
+uv run python scripts/export_openapi.py --check
+cd frontend; npm run lint; npm run build; cd ..
+
+# Chạy bộ test tích hợp với PostgreSQL
 docker compose exec db createdb -U postgres agentshield_test
 $env:AGENTSHIELD_TEST_DATABASE_URL = 'postgresql://postgres:local_migration_owner@127.0.0.1:55432/agentshield_test'
 $env:AGENTSHIELD_REQUIRE_POSTGRES = '1'
 uv run pytest
-uv run ruff check backend mockshops fixtures scripts
-uv run python scripts/export_openapi.py --check
-uv run python scripts/evaluate.py --mode provider --pause 2
 ```
 
-`evaluate.py` đo tỉ lệ bắt được trang bẫy và tỉ lệ cảnh báo nhầm trang sạch, so **chỉ luật cứng** với **luật cứng + AI**, kèm độ trễ p50/p95. Bộ câu thử nằm ở `backend/tests/eval/cases.json`. Số đo từ `--mode fake` chỉ để kiểm tra bộ đo, không dùng để báo cáo.
+Xem báo cáo kiểm thử E2E thực tế theo 7 tiêu chí **C1–C7** (đạt **9.53/10.00**) tại [docs/E2E_QA_REPORT.md](docs/E2E_QA_REPORT.md).
 
-## Khai báo
+---
 
-**Công nghệ:** React, TypeScript, Vite, FastAPI, Pydantic, PostgreSQL 17, Jinja2, Docker, Caddy.
+## 5. Khai báo công nghệ, tài sản, thư viện mã nguồn mở & công cụ AI
 
-**Thư viện mã nguồn mở**
+### Công nghệ sử dụng
+- **Frontend:** React 19, TypeScript, Vite 8, CSS hiện đại (responsive mobile `390×844`).
+- **Backend:** Python 3.12, FastAPI, Pydantic v2, Jinja2 (5 cửa hàng mô phỏng).
+- **Cơ sở dữ liệu & Hạ tầng:** PostgreSQL 17 (phân quyền runtime tối thiểu `agentshield_runtime`, append-only audit hash-chain), Docker & Docker Compose, Caddy 2 (HTTPS TLS + Security Headers).
+- **Mật mã & Xác thực:** Ed25519 (ký đề nghị thanh toán & PaymentOffer), SHA-256 (hash-chain & OTP/session token), `scrypt` + 16-byte random salt (băm mật khẩu), WebAuthn/Passkey, Gmail SMTP STARTTLS (gửi mã xác thực 6 số).
 
-| Thư viện | Giấy phép |
-|---|---|
-| FastAPI, Pydantic, pydantic-settings | MIT |
-| psycopg, psycopg-pool | LGPL-3.0 |
-| uvicorn, httpx, webauthn, Jinja2 | BSD |
-| cryptography | Apache-2.0 hoặc BSD-3-Clause |
-| pytest, ruff | MIT |
-| React, Vite, oxlint, @vitejs/plugin-react | MIT |
-| TypeScript | Apache-2.0 |
-| lucide-react | ISC |
-| Be Vietnam Pro, JetBrains Mono (Google Fonts) | SIL OFL 1.1 |
+### Thư viện mã nguồn mở
+| Thư viện | Vai trò | Giấy phép |
+|---|---|---|
+| FastAPI, Pydantic, pydantic-settings | API Gateway & kiểm tra schema chặt chẽ | MIT |
+| psycopg, psycopg-pool | Trình điều khiển PostgreSQL | LGPL-3.0 |
+| uvicorn, httpx, webauthn, Jinja2 | ASGI server, HTTP client, Passkey, template shop | BSD |
+| cryptography | Ký & xác minh chữ ký số Ed25519 | Apache-2.0 / BSD-3-Clause |
+| pytest, ruff | Kiểm thử tự động & phân tích tĩnh Python | MIT |
+| React, Vite, oxlint, @vitejs/plugin-react | Giao diện SPA & công cụ build/lint | MIT |
+| TypeScript | Kiểm tra kiểu tĩnh frontend | Apache-2.0 |
+| lucide-react | Bộ biểu tượng giao diện | ISC |
+| Be Vietnam Pro, JetBrains Mono (Google Fonts) | Kiểu chữ hiển thị tiếng Việt & mã số | SIL OFL 1.1 |
+| PostgreSQL 17, Caddy 2 | Cơ sở dữ liệu & Reverse Proxy HTTPS | PostgreSQL / Apache-2.0 |
 
-**Tài sản có sẵn:** khung dự án tạo từ mẫu React + TypeScript của Vite. Không dùng mã nguồn nào nhóm viết trước cuộc thi.
+### Tài sản có sẵn
+- Khung khởi tạo frontend từ mẫu chuẩn Vite React + TypeScript và bộ icon mã nguồn mở `lucide-react`.
+- Toàn bộ kiến trúc AgentShield, 25 luật kiểm soát thanh toán, 5 cửa hàng giả lập, bộ kịch bản bẫy prompt injection, giao diện người dùng và hệ thống kiểm toán chuỗi hash đều được nhóm xây dựng mới cho đề tài này.
 
-**Công cụ AI dùng khi phát triển:** Codex, Antigravity, Claude Code.
-
-**Model AI trong sản phẩm:** Gemini 3.5 Flash-Lite và 3.1 Flash-Lite (trợ lý, giấy ủy quyền); gpt-oss-120b, gpt-oss-20b và Qwen 3.8 27B qua Groq (lớp kiểm tra). Đổi được bằng cấu hình.
-
-**Dữ liệu:** cửa hàng, giá, tài khoản nhận, ví và câu thử nghiệm đều do nhóm tự tạo. Không thu thập dữ liệu cá nhân. Địa chỉ IP chỉ được lưu dưới dạng mã băm để giới hạn số ví thử mỗi ngày. Bản miễn phí của Gemini có thể dùng nội dung gửi lên để cải thiện sản phẩm của Google, nên người dùng được nhắc không nhập thông tin thật.
+### Công cụ AI & Mô hình ngôn ngữ đã sử dụng
+- **Công cụ AI hỗ trợ phát triển:** Antigravity, Codex, Claude Code.
+- **Mô hình AI tích hợp trong sản phẩm (tách biệt 2 lớp độc lập, cấu hình qua `.env`):**
+  - *Lớp 1 — Trợ lý mua sắm & phân tích ủy quyền:* `openai_compatible` (mặc định cấu hình thử nghiệm `vgpt/gpt-6.1-terra`, hỗ trợ chuyển đổi sang Gemini / OpenAI / OpenRouter).
+  - *Lớp 2 — AI kiểm tra cách ly (Quarantined Scanner & Critic):* `openai_compatible` (mặc định cấu hình thử nghiệm `occ/claude-sonnet-5-5`, hỗ trợ chuyển đổi sang Groq / Qwen / Gemini).
+- **Dữ liệu:** Toàn bộ dữ liệu ví, cửa hàng, đơn giá, tài khoản nhận và kịch bản tấn công đều là dữ liệu mô phỏng tự tạo, không sử dụng dữ liệu cá nhân thật.

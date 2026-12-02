@@ -14,6 +14,9 @@ class _Section(BaseModel):
 class Defaults(_Section):
     per_transaction_vnd: int = Field(gt=0)
     daily_limit_vnd: int = Field(gt=0)
+    min_per_transaction_vnd: int = Field(default=2_000, gt=0)
+    max_per_transaction_vnd: int = Field(default=50_000_000, gt=0)
+    max_daily_limit_vnd: int = Field(default=50_000_000, gt=0)
     mandate_ttl_seconds: int = Field(gt=0)
     max_mandate_ttl_seconds: int = Field(gt=0)
     allowed_categories: list[str] = Field(min_length=1)

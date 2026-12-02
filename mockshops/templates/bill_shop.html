@@ -1,34 +1,31 @@
 {% extends "base.html" %}
+{% block shop_icon %}🧾{% endblock %}
 
 {% block shop_content %}
 <section class="card" aria-label="Thanh toán hóa đơn dịch vụ">
-  <h1 style="margin-top: 0; font-size: 1.25rem;">Cổng Hóa Đơn — {{ shop.name }}</h1>
-  {% if shop.customer_code %}
-  <p style="margin-top: -0.4rem; font-size: 0.86rem; color: var(--muted);">
-    Mã khách hàng: <code class="price">{{ shop.customer_code }}</code>
-    {% if shop.billing_period %} · Kỳ cước: {{ shop.billing_period }}{% endif %}
-  </p>
-  {% endif %}
+  <div class="section-head">
+    <h1 class="section-title">Chi tiết hóa đơn cần thanh toán</h1>
+    {% if shop.customer_code %}
+    <span class="section-meta">Mã KH: <code>{{ shop.customer_code }}</code>{% if shop.billing_period %} · {{ shop.billing_period }}{% endif %}</span>
+    {% endif %}
+  </div>
 
-  <table>
-    <thead>
-      <tr>
-        <th>Khoản mục hóa đơn</th>
-        <th>Chi tiết</th>
-        <th>Số tiền</th>
-        <th>SL</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for item in items %}
-      <tr>
-        <td><strong>{{ item.name }}</strong><br /><small style="color: var(--muted);">{{ item.sku }}</small></td>
-        <td>{{ item.description | default('') }}</td>
-        <td class="price">{{ "{:,}".format(item.unit_price_vnd) }}đ</td>
-        <td class="price">{{ item.quantity | default(1) }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  <div class="item-grid">
+    {% for item in items %}
+    <article class="item-card">
+      <div class="item-thumb" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/></svg>
+      </div>
+      <div class="item-body">
+        <h2 class="item-name">{{ item.name }}</h2>
+        <p class="item-desc">{{ item.description | default('Cước dịch vụ định kỳ') }} · <small>{{ item.sku }}</small></p>
+        <div class="item-foot">
+          <span class="price">{{ "{:,}".format(item.unit_price_vnd) }}đ</span>
+          <span class="qty-pill">SL: {{ item.quantity | default(1) }}</span>
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
 </section>
 {% endblock %}

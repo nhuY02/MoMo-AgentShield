@@ -167,7 +167,7 @@ function Payment({ review }: { review: OfferReview }) {
         <table className="data-table plain-table">
           <thead>
             <tr>
-              <th>Món</th>
+              <th>Sản phẩm / Dịch vụ</th>
               <th>Số lượng</th>
               <th>Thành tiền</th>
             </tr>
