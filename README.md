@@ -14,6 +14,7 @@
 
 ## 1. Hướng dẫn dùng thử nhanh
 
+- **Link trải nghiệm trực tuyến (AWS HTTPS):** https://54-179-148-251.sslip.io
 - **Mã nguồn GitHub:** https://github.com/nhuY02/MoMo-AgentShield
 - **Chạy cục bộ (1 lệnh):** `https://localhost:8443`
 - **Tài khoản dùng thử:** Không bắt buộc tạo tài khoản — bấm **"Mở ví thử ngay (1 chạm)"** ở màn hình khởi đầu để vào ví độc lập có sẵn `3.450.000đ` mô phỏng; hoặc chọn **Đăng ký** bằng email thật (nhận mã OTP 6 số qua SMTP, mật khẩu băm `scrypt` + salt 16-byte) để trải nghiệm đầy đủ luồng xác thực email và quên mật khẩu.
