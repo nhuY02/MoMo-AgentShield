@@ -18,3 +18,8 @@ Giai đoạn 1: Codex triển khai registry/offers/policy/audit/risk và test c�
 Giai đoạn 2: approval/WebAuthn/thu hồi, checkout/checker thật, đồng kiểm thử 4 kịch bản.
 Giai đoạn 3: eval tổng quát, so sánh tắt/bật AI, agent manual mode, latency p50/p95.
 Không tạo báo cáo hiệu năng/recall từ placeholder hoặc đo bằng LLM thật chưa tích hợp.
+
+## Tình trạng 01/12/2026 (nhánh `luthuanhung`)
+
+- Các bất biến đã có test tích hợp chạy trên PostgreSQL thật; số liệu hiệu năng chưa đo bằng mô hình thật.
+- Đã kiểm chứng ngược: cố ý phá 31 tính chất an toàn trong một bản sao, bộ test bắt được cả 31.

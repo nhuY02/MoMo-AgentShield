@@ -1,99 +1,88 @@
-import { useState } from "react";
-import { Link2, Lock, ScrollText } from "lucide-react";
-import type { AuditEvent, RiskLevel } from "../types/contracts";
-import { formatTimeVi } from "../utils/format";
-import { RiskBadge } from "./RiskBadge";
+import { useEffect, useState } from "react";
+import { Link2, ScrollText } from "lucide-react";
+import { api, messageOf } from "../api/client";
+import type { AuditEvent, AuditVerification } from "../types/contracts";
+import { formatTime, formatVnd, labelEvent, labelLevel, labelMode, labelRule } from "../utils/format";
 
-interface AuditViewProps {
-  events: AuditEvent[];
+function describe(event: AuditEvent): string {
+  const { data } = event;
+  const parts: string[] = [];
+  if (typeof data.merchant === "string") parts.push(data.merchant);
+  if (typeof data.total_vnd === "number") parts.push(formatVnd(data.total_vnd));
+  if (typeof data.final_level === "string") parts.push(`mức ${labelLevel(data.final_level)}`);
+  if (Array.isArray(data.rules) && data.rules.length > 0) {
+    parts.push(data.rules.map((rule) => labelRule(String(rule))).join(", "));
+  }
+  if (typeof data.cancelled_offers === "number") parts.push(`hủy ${data.cancelled_offers} đề nghị chờ`);
+  if (typeof data.mode === "string") parts.push(labelMode(data.mode));
+  return parts.join(" · ");
 }
 
-export function AuditView({ events }: AuditViewProps) {
-  const [riskFilter, setRiskFilter] = useState<"ALL" | RiskLevel>("ALL");
+export function AuditView() {
+  const [events, setEvents] = useState<AuditEvent[]>([]);
+  const [check, setCheck] = useState<AuditVerification | null>(null);
+  const [error, setError] = useState("");
 
-  const filtered =
-    riskFilter === "ALL" ? events : events.filter((e) => e.risk_level === riskFilter);
+  useEffect(() => {
+    let alive = true;
+    api<{ events: AuditEvent[] }>("/audit?limit=100&newest=true")
+      .then((page) => alive && setEvents(page.events))
+      .catch((problem: unknown) => alive && setError(messageOf(problem)));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const verify = async () => {
+    setError("");
+    try {
+      setCheck(await api<AuditVerification>("/audit/verify"));
+    } catch (problem) {
+      setError(messageOf(problem));
+    }
+  };
 
   return (
     <section className="card">
       <div className="card-header">
         <div>
           <h2 className="card-title">
-            <ScrollText
-              size={18}
-              aria-hidden="true"
-              style={{ verticalAlign: "text-bottom", marginRight: "0.4rem" }}
-            />
-            Nhật ký kiểm toán bất biến (Append-only Audit Log)
+            <ScrollText size={18} aria-hidden="true" className="icon-inline" /> Nhật ký
           </h2>
           <p className="card-subtitle">
-            Ép chỉ-thêm ở mức PostgreSQL (trigger chặn UPDATE/DELETE) và liên kết chuỗi hash để phát
-            hiện chỉnh sửa.
+            Database chỉ cho ghi thêm, không cho sửa hay xóa. Mỗi dòng khóa vào dòng trước bằng mã băm.
           </p>
         </div>
-
-        <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
-          <span className="pill-tag">
-            <Lock size={12} aria-hidden="true" />
-            Chỉ đọc · Append-only
-          </span>
-          <label htmlFor="audit-risk-filter" style={{ fontSize: "0.82rem", color: "var(--text-secondary)" }}>
-            Lọc mức:
-          </label>
-          <select
-            id="audit-risk-filter"
-            className="select-field"
-            style={{ width: "auto", padding: "0.35rem 0.65rem" }}
-            value={riskFilter}
-            onChange={(e) => setRiskFilter(e.target.value as "ALL" | RiskLevel)}
-          >
-            <option value="ALL">Tất cả</option>
-            <option value="GREEN">Xanh</option>
-            <option value="YELLOW">Vàng</option>
-            <option value="RED">Đỏ</option>
-          </select>
-        </div>
+        <button type="button" className="btn btn-secondary" onClick={verify}>
+          <Link2 size={15} aria-hidden="true" /> Kiểm tra chuỗi
+        </button>
       </div>
-
-      <div
-        tabIndex={0}
-        role="region"
-        aria-labelledby="audit-log-table-caption"
-        className="table-wrapper"
-      >
+      {error && <div className="notice notice--error">{error}</div>}
+      {check && (
+        <div className={`notice ${check.intact ? "notice--success" : "notice--error"}`}>
+          {check.intact
+            ? `Chuỗi còn nguyên: đã kiểm ${check.checked} dòng của toàn hệ thống.`
+            : `Chuỗi bị sửa ở dòng ${check.first_bad_sequence ?? "?"}.`}
+        </div>
+      )}
+      <div className="table-wrapper" role="region" aria-label="Nhật ký" tabIndex={0}>
         <table className="data-table">
-          <caption id="audit-log-table-caption">
-            Chuỗi sự kiện kiểm toán AgentShield ({filtered.length} bản ghi)
-          </caption>
           <thead>
             <tr>
               <th>Thời gian</th>
               <th>Sự kiện</th>
-              <th>Chủ thể</th>
-              <th>Mức</th>
-              <th>Mô tả</th>
-              <th>Chuỗi Hash</th>
+              <th>Chi tiết</th>
+              <th>Mã băm</th>
             </tr>
           </thead>
           <tbody>
-            {filtered.map((ev) => (
-              <tr key={ev.id}>
-                <th className="mono" style={{ whiteSpace: "nowrap" }}>
-                  {formatTimeVi(ev.timestamp)}
-                </th>
-                <td data-label="Sự kiện" className="mono">
-                  {ev.event_type}
-                </td>
-                <td data-label="Chủ thể" className="mono">
-                  {ev.actor}
-                </td>
-                <td data-label="Mức">
-                  {ev.risk_level ? <RiskBadge level={ev.risk_level} showAction={false} /> : "—"}
-                </td>
-                <td data-label="Mô tả">{ev.summary_vi}</td>
-                <td data-label="Chuỗi Hash" className="mono" style={{ fontSize: "0.75rem" }}>
-                  <Link2 size={12} aria-hidden="true" style={{ marginRight: "0.25rem", verticalAlign: "middle" }} />
-                  {ev.prev_hash.slice(0, 6)}… → {ev.entry_hash.slice(0, 8)}…
+            {events.map((event) => (
+              <tr key={event.id}>
+                <th className="mono">{formatTime(event.occurred_at)}</th>
+                <td data-label="Sự kiện">{labelEvent(event.event_type)}</td>
+                <td data-label="Chi tiết">{describe(event)}</td>
+                <td data-label="Mã băm" className="mono">
+                  {event.previous_hash.slice(0, 6)}… → {event.entry_hash.slice(0, 6)}…
                 </td>
               </tr>
             ))}

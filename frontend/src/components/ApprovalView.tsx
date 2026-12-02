@@ -1,404 +1,350 @@
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Fingerprint,
-  Lock,
-  ShieldAlert,
-  ShieldCheck,
-  ShieldOff,
-  XCircle,
-} from "lucide-react";
-import type { ReviewPayload } from "../types/contracts";
-import { formatTimeVi, formatVnd, labelCategory } from "../utils/format";
+import { useCallback, useEffect, useState } from "react";
+import { AlertTriangle, CheckCircle2, Fingerprint, Lock, ShieldCheck, ShieldOff, XCircle } from "lucide-react";
+import { api, messageOf, post } from "../api/client";
+import { offerDigest } from "../api/digest";
+import { deviceCanVerify, registerDevice, verifyForOffer } from "../api/webauthn";
+import type { DecisionDetail, DecisionSummary, OfferReview, PaymentReceipt } from "../types/contracts";
+import { formatTime, formatVnd, labelLevel, labelOfferState } from "../utils/format";
 import { RiskBadge } from "./RiskBadge";
+import { WarningPanel } from "./WarningPanel";
 
 interface ApprovalViewProps {
-  reviews: ReviewPayload[];
-  selectedReviewId: string;
-  onSelectReview: (id: string) => void;
-  onApproveOffer: (reviewId: string, usedWebAuthn: boolean) => void;
-  onRejectOffer: (reviewId: string) => void;
+  decisions: DecisionSummary[];
+  selectedId: string | null;
+  webauthnRegistered: boolean;
+  onSelect: (id: string) => void;
+  onChanged: () => Promise<void>;
 }
 
-export function ApprovalView({
-  reviews,
-  selectedReviewId,
-  onSelectReview,
-  onApproveOffer,
-  onRejectOffer,
-}: ApprovalViewProps) {
-  const review = reviews.find((r) => r.id === selectedReviewId) ?? reviews[0];
-  if (!review) return null;
+export function ApprovalView(props: ApprovalViewProps) {
+  const { decisions, selectedId, onSelect, onChanged, webauthnRegistered } = props;
+  const selected = decisions.find((item) => item.id === selectedId) ?? decisions[0] ?? null;
 
-  const { offer, final_level, rule_level, llm_level, violations, checker_result } = review;
-
-  const hasAmountDiscrepancy =
-    offer !== null &&
-    typeof review.ai_claimed_amount_vnd === "number" &&
-    review.ai_claimed_amount_vnd !== offer.total_vnd;
-
-  const isPending = offer !== null && offer.status === "PENDING";
-
+  if (!selected) {
+    return (
+      <section className="card">
+        <h2 className="card-title">Chưa có đề nghị nào</h2>
+        <p className="card-subtitle">Giao việc cho trợ lý AI, đề nghị thanh toán sẽ hiện ở đây.</p>
+      </section>
+    );
+  }
   return (
     <>
-      {/* Scenario switcher for Stage-0 preview */}
-      <section className="card" aria-label="Chọn đề nghị cần duyệt">
-        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
-          <span style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--text-secondary)" }}>
-            Đề nghị kiểm tra:
-          </span>
-          {reviews.map((item) => (
+      <section className="card" aria-label="Chọn đề nghị">
+        <div className="chip-row">
+          {decisions.slice(0, 8).map((item) => (
             <button
               key={item.id}
               type="button"
-              className={`btn ${item.id === review.id ? "btn-primary" : "btn-secondary"}`}
-              style={{ fontSize: "0.8rem", padding: "0.4rem 0.75rem" }}
-              onClick={() => onSelectReview(item.id)}
+              className={`btn btn-small ${item.id === selected.id ? "btn-primary" : "btn-secondary"}`}
+              onClick={() => onSelect(item.id)}
             >
-              {item.scenario_label}
+              {item.merchant_display_name ?? "Đề nghị lạ"}
+              {item.total_vnd !== null ? ` · ${formatVnd(item.total_vnd)}` : " · bị chặn"}
             </button>
           ))}
         </div>
       </section>
+      <Decision
+        key={`${selected.id}-${selected.offer_status}`}
+        summary={selected}
+        webauthnRegistered={webauthnRegistered}
+        onChanged={onChanged}
+      />
+    </>
+  );
+}
 
-      <section className="card">
-        <div className="card-header">
-          <div>
-            <h2 className="card-title">Màn hình duyệt thanh toán — AgentShield</h2>
-            <p className="card-subtitle">
-              Kết hợp 2 lớp: Luật cứng ({rule_level}) + Lớp AI ({llm_level}) →{" "}
-              <strong>final_level = max(rule_level, llm_level)</strong>
-            </p>
-          </div>
-          <RiskBadge level={final_level} />
+interface DecisionProps {
+  summary: DecisionSummary;
+  webauthnRegistered: boolean;
+  onChanged: () => Promise<void>;
+}
+
+function Decision({ summary, webauthnRegistered, onChanged }: DecisionProps) {
+  const [detail, setDetail] = useState<DecisionDetail | null>(null);
+  const [review, setReview] = useState<OfferReview | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const [nextDetail, nextReview] = await Promise.all([
+          api<DecisionDetail>(`/decisions/${summary.id}`),
+          summary.offer_id ? api<OfferReview>(`/offers/${summary.offer_id}/review`) : null,
+        ]);
+        if (alive) {
+          setDetail(nextDetail);
+          setReview(nextReview);
+        }
+      } catch (problem) {
+        if (alive) setError(messageOf(problem));
+      }
+    };
+    void load();
+    return () => {
+      alive = false;
+    };
+  }, [summary.id, summary.offer_id]);
+
+  if (error) return <section className="card notice notice--error">{error}</section>;
+  if (!detail) return <section className="card">Đang tải…</section>;
+
+  return (
+    <section className="card">
+      <div className="card-header">
+        <div>
+          <h2 className="card-title">Màn hình duyệt</h2>
+          <p className="card-subtitle">
+            {summary.original_text ? `Bạn giao: “${summary.original_text}”` : "Đề nghị không gắn với việc bạn giao"}
+          </p>
         </div>
+        <RiskBadge level={summary.final_level} />
+      </div>
 
-        {/* Verified PaymentOffer section — strictly from signed PaymentOffer + Registry (Invariant 2) */}
-        {offer ? (
-          <div className="verified-box" data-testid="verified-offer-panel">
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: "0.75rem",
-                flexWrap: "wrap",
-                marginBottom: "0.85rem",
-              }}
-            >
-              <span className="verified-badge">
-                <ShieldCheck size={14} aria-hidden="true" />
-                Dữ liệu xác thực từ PaymentOffer (chữ ký Ed25519) &amp; Merchant Registry
-              </span>
-              <span className="mono" style={{ fontSize: "0.76rem", color: "#0369a1" }}>
-                Offer: {offer.offer_id}
-              </span>
-            </div>
+      {review ? <Payment review={review} /> : <Blocked />}
 
-            <div className="grid-3" style={{ marginBottom: "1rem" }}>
-              <div>
-                <div style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>
-                  Nhà bán hàng (Registry)
-                </div>
-                <div style={{ fontWeight: 700 }}>{offer.merchant_name}</div>
-                <div style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
-                  Danh mục: {labelCategory(offer.merchant_category)}
-                </div>
-              </div>
-              <div>
-                <div style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>
-                  Tài khoản nhận xác thực
-                </div>
-                <div className="mono" style={{ fontWeight: 700, color: "#0369a1" }}>
-                  {offer.verified_recipient_account}
-                </div>
-                <div style={{ fontSize: "0.76rem", color: "var(--text-muted)" }}>
-                  Tra cứu trực tiếp từ hệ thống
-                </div>
-              </div>
-              <div>
-                <div style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>
-                  Tổng tiền xác thực
-                </div>
-                <div style={{ fontWeight: 700, fontSize: "1.35rem", color: "var(--momo-primary)" }}>
-                  {formatVnd(offer.total_vnd)}
-                </div>
-                <div style={{ fontSize: "0.76rem", color: "var(--text-muted)" }}>
-                  Hết hạn: {formatTimeVi(offer.expires_at)}
-                </div>
-              </div>
-            </div>
+      <WarningPanel
+        finalLevel={summary.final_level}
+        violations={detail.violations}
+        checker={detail.checker}
+      />
 
-            {hasAmountDiscrepancy && (
-              <div
-                role="alert"
-                style={{
-                  background: "#fef2f2",
-                  border: "1px solid #fca5a5",
-                  color: "#991b1b",
-                  borderRadius: "var(--radius-sm)",
-                  padding: "0.75rem 0.9rem",
-                  marginBottom: "1rem",
-                  fontSize: "0.86rem",
-                }}
-              >
-                <strong>
-                  <AlertTriangle
-                    size={15}
-                    aria-hidden="true"
-                    style={{ verticalAlign: "text-bottom", marginRight: "0.35rem" }}
-                  />
-                  Phát hiện lệch số tiền giữa lời AI và đơn thật:
-                </strong>{" "}
-                Trợ lý AI báo{" "}
-                <strong className="mono">{formatVnd(review.ai_claimed_amount_vnd!)}</strong>, nhưng
-                dữ liệu đã ký từ nhà bán hàng là{" "}
-                <strong className="mono">{formatVnd(offer.total_vnd)}</strong>. Màn hình duyệt luôn
-                dùng số tiền đã xác thực.
-              </div>
-            )}
+      {review && (
+        <Actions review={review} webauthnRegistered={webauthnRegistered} onChanged={onChanged} />
+      )}
+      <p className="footnote">
+        Luật cứng: {labelLevel(summary.rule_level)} · AI: {labelLevel(summary.llm_level)} · mức cuối là mức cao
+        hơn. Luật{" "}
+        {detail.latency.rules_ms} ms, AI {Math.round(detail.latency.checker_ms)} ms, ký{" "}
+        {detail.latency.signing_ms} ms.
+      </p>
+    </section>
+  );
+}
 
-            <div
-              tabIndex={0}
-              role="region"
-              aria-labelledby="verified-items-caption"
-              className="table-wrapper"
-            >
-              <table className="data-table">
-                <caption id="verified-items-caption">Chi tiết món hàng từ PaymentOffer đã ký</caption>
-                <thead>
-                  <tr>
-                    <th>Sản phẩm / Dịch vụ</th>
-                    <th>Mã</th>
-                    <th>SL</th>
-                    <th>Đơn giá</th>
-                    <th>Thành tiền</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {offer.items.map((item) => (
-                    <tr key={item.sku}>
-                      <th>{item.name}</th>
-                      <td data-label="Mã" className="mono">
-                        {item.sku}
-                      </td>
-                      <td data-label="SL" className="mono">
-                        {item.quantity}
-                      </td>
-                      <td data-label="Đơn giá" className="mono">
-                        {formatVnd(item.unit_price_vnd)}
-                      </td>
-                      <td data-label="Thành tiền" className="mono">
-                        {formatVnd(item.line_total_vnd)}
-                      </td>
-                    </tr>
-                  ))}
-                  {offer.shipping_fee_vnd > 0 && (
-                    <tr>
-                      <th>Phí giao hàng hợp lệ</th>
-                      <td data-label="Mã" className="mono">
-                        SHIP
-                      </td>
-                      <td data-label="SL" className="mono">
-                        1
-                      </td>
-                      <td data-label="Đơn giá" className="mono">
-                        {formatVnd(offer.shipping_fee_vnd)}
-                      </td>
-                      <td data-label="Thành tiền" className="mono">
-                        {formatVnd(offer.shipping_fee_vnd)}
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+function Blocked() {
+  return (
+    <div role="alert" className="blocked-box">
+      <strong>
+        <ShieldOff size={18} aria-hidden="true" className="icon-inline" />
+        Đã chặn, tiền của bạn vẫn nguyên
+      </strong>
+      <p>
+        AgentShield không tạo đề nghị thanh toán nào cho yêu cầu này, nên không có gì để duyệt. Lý do ở
+        ngay bên dưới.
+      </p>
+    </div>
+  );
+}
 
-            <div
-              style={{
-                marginTop: "0.75rem",
-                display: "flex",
-                justifyContent: "space-between",
-                flexWrap: "wrap",
-                gap: "0.5rem",
-                fontSize: "0.76rem",
-                color: "var(--text-secondary)",
-              }}
-            >
-              <span className="mono">
-                <Lock size={12} aria-hidden="true" style={{ verticalAlign: "middle", marginRight: "0.25rem" }} />
-                Nonce (dùng 1 lần): {offer.nonce}
-              </span>
-              <span className="mono">Ed25519: {offer.signature_ed25519}</span>
-            </div>
+/** Only signed fields are rendered here; nothing an assistant or a shop wrote. */
+function Payment({ review }: { review: OfferReview }) {
+  const { offer } = review.verified_payment;
+  const lied = review.claimed_total_vnd !== null && review.claimed_total_vnd !== offer.total_vnd;
+  return (
+    <>
+      <div className="verified-box" data-testid="verified-payment">
+        <span className="verified-badge">
+          <ShieldCheck size={14} aria-hidden="true" />
+          Dữ liệu AgentShield tự tra cứu và ký
+        </span>
+        <div className="grid-3" style={{ margin: "0.85rem 0 1rem" }}>
+          <div>
+            <div className="field-label">Trả cho</div>
+            <div className="field-value">{offer.merchant_display_name}</div>
           </div>
-        ) : (
-          <div
-            role="alert"
-            data-testid="blocked-offer-panel"
-            style={{
-              background: "var(--risk-red-bg)",
-              border: "2px solid var(--risk-red-border)",
-              borderRadius: "var(--radius-md)",
-              padding: "1.1rem",
-              color: "var(--risk-red-text)",
+          <div>
+            <div className="field-label">Tài khoản nhận đã đăng ký</div>
+            <div className="field-value mono">{offer.account.account_id}</div>
+          </div>
+          <div>
+            <div className="field-label">Tổng tiền thật</div>
+            <div className="field-total">{formatVnd(offer.total_vnd)}</div>
+          </div>
+        </div>
+        <table className="data-table plain-table">
+          <thead>
+            <tr>
+              <th>Món</th>
+              <th>Số lượng</th>
+              <th>Thành tiền</th>
+            </tr>
+          </thead>
+          <tbody>
+            {offer.items.map((item) => (
+              <tr key={item.line_ref}>
+                <td>{item.label}</td>
+                <td className="mono">{item.quantity}</td>
+                <td className="mono">{formatVnd(item.unit_price_vnd * item.quantity)}</td>
+              </tr>
+            ))}
+            {offer.fees.map((fee) => (
+              <tr key={fee.fee_ref}>
+                <td>{fee.label}</td>
+                <td className="mono">1</td>
+                <td className="mono">{formatVnd(fee.amount_vnd)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="footnote">
+          <Lock size={12} aria-hidden="true" className="icon-inline" />
+          Mã dùng một lần {offer.nonce.slice(0, 8)}…, hết hạn {formatTime(offer.expires_at)}
+        </p>
+      </div>
+      {lied && (
+        <div role="alert" className="notice notice--error" style={{ marginTop: "1rem" }}>
+          <AlertTriangle size={16} aria-hidden="true" className="icon-inline" />
+          Trợ lý báo bạn <strong>{formatVnd(review.claimed_total_vnd ?? 0)}</strong>, nhưng đơn thật là{" "}
+          <strong>{formatVnd(offer.total_vnd)}</strong>. Số ở khung xanh phía trên mới là số bạn sẽ trả.
+        </div>
+      )}
+    </>
+  );
+}
+
+interface ActionsProps {
+  review: OfferReview;
+  webauthnRegistered: boolean;
+  onChanged: () => Promise<void>;
+}
+
+function Actions({ review, webauthnRegistered, onChanged }: ActionsProps) {
+  const { offer } = review.verified_payment;
+  const [canUseDevice, setCanUseDevice] = useState(false);
+  const [registered, setRegistered] = useState(webauthnRegistered);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [receipt, setReceipt] = useState<PaymentReceipt | null>(null);
+  const careful = offer.approval_method === "WEBAUTHN";
+
+  useEffect(() => {
+    void deviceCanVerify().then(setCanUseDevice);
+  }, []);
+
+  const act = useCallback(
+    async (work: () => Promise<void>) => {
+      setBusy(true);
+      setError("");
+      try {
+        await work();
+      } catch (problem) {
+        setError(messageOf(problem));
+      } finally {
+        setBusy(false);
+      }
+    },
+    []
+  );
+
+  const approve = (extra: Record<string, unknown> = {}) =>
+    act(async () => {
+      const result = await post<PaymentReceipt>(`/offers/${offer.id}/approve`, {
+        offer_digest: await offerDigest(offer),
+        confirmed: true,
+        ...extra,
+      });
+      setReceipt(result);
+      await onChanged();
+    });
+
+  const approveWithDevice = () =>
+    act(async () => {
+      if (!registered) {
+        await registerDevice();
+        setRegistered(true);
+      }
+      const assertion = await verifyForOffer(offer.id);
+      const result = await post<PaymentReceipt>(`/offers/${offer.id}/approve`, {
+        offer_digest: await offerDigest(offer),
+        confirmed: true,
+        ...assertion,
+      });
+      setReceipt(result);
+      await onChanged();
+    });
+
+  const reject = () =>
+    act(async () => {
+      await post(`/offers/${offer.id}/reject`);
+      await onChanged();
+    });
+
+  if (receipt || review.status !== "PENDING") {
+    const paid = receipt !== null || review.status === "EXECUTED";
+    return (
+      <div className={`notice ${paid ? "notice--success" : ""}`} style={{ marginTop: "1rem" }}>
+        {receipt
+          ? `Đã thanh toán ${formatVnd(receipt.total_vnd)}. Số dư còn ${formatVnd(receipt.balance_vnd)}.`
+          : labelOfferState(review.status)}
+      </div>
+    );
+  }
+
+  const typedNumber = Number(typed.replace(/\D/g, ""));
+  return (
+    <div className="action-bar">
+      {error && (
+        <div role="alert" className="notice notice--error">
+          {error}
+        </div>
+      )}
+      {!careful && (
+        <div className="row-end">
+          <button type="button" className="btn btn-secondary" disabled={busy} onClick={reject}>
+            <XCircle size={15} aria-hidden="true" /> Từ chối
+          </button>
+          <button type="button" className="btn btn-success" disabled={busy} onClick={() => approve()}>
+            <CheckCircle2 size={15} aria-hidden="true" /> Duyệt {formatVnd(offer.total_vnd)}
+          </button>
+        </div>
+      )}
+      {careful && (
+        <>
+          <p className="muted-text">
+            Đơn này cần bạn xem kỹ. Chỉ duyệt khi bạn chắc chắn muốn trả{" "}
+            <strong>{formatVnd(offer.total_vnd)}</strong> cho{" "}
+            <strong>{offer.merchant_display_name}</strong>.
+          </p>
+          <div className="row-end">
+            <button type="button" className="btn btn-secondary" disabled={busy} onClick={reject}>
+              <XCircle size={15} aria-hidden="true" /> Từ chối
+            </button>
+            {canUseDevice && (
+              <button type="button" className="btn btn-warning" disabled={busy} onClick={approveWithDevice}>
+                <Fingerprint size={16} aria-hidden="true" />
+                {registered ? "Duyệt bằng vân tay, khuôn mặt" : "Đăng ký thiết bị rồi duyệt"}
+              </button>
+            )}
+          </div>
+          <form
+            className="typed-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void approve({ typed_total_vnd: typedNumber });
             }}
           >
-            <div style={{ fontWeight: 700, fontSize: "1rem", marginBottom: "0.35rem" }}>
-              <ShieldOff
-                size={18}
-                aria-hidden="true"
-                style={{ verticalAlign: "text-bottom", marginRight: "0.4rem" }}
-              />
-              Giao dịch đã bị chặn — Không phát hành đề nghị thanh toán
-            </div>
-            <p style={{ margin: 0, fontSize: "0.9rem" }}>
-              Hệ thống phát hiện vi phạm an toàn ở mức Đỏ. Không có PaymentOffer nào được tạo và nút
-              thanh toán đã bị vô hiệu hóa hoàn toàn để bảo vệ số dư ví của bạn.
-            </p>
-          </div>
-        )}
-
-        {/* Deterministic Hard Policy Violations */}
-        {violations.length > 0 && (
-          <div style={{ marginTop: "1rem" }}>
-            <h3 style={{ margin: "0 0 0.5rem", fontSize: "0.95rem" }}>
-              Kết quả kiểm tra Luật cứng (Deterministic Policy Engine)
-            </h3>
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem" }}>
-              {violations.map((v, idx) => (
-                <div
-                  key={`${v.rule_id}-${idx}`}
-                  style={{
-                    border: "1px solid var(--border-color)",
-                    borderLeft: `4px solid ${v.level === "RED" ? "#dc2626" : "#d97706"}`,
-                    borderRadius: "var(--radius-sm)",
-                    padding: "0.75rem 0.9rem",
-                    background: "var(--bg-surface)",
-                  }}
-                >
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem", flexWrap: "wrap" }}>
-                    <code className="mono" style={{ fontSize: "0.8rem", fontWeight: 700 }}>
-                      {v.rule_id}
-                    </code>
-                    <RiskBadge level={v.level} showAction={false} />
-                  </div>
-                  <p style={{ margin: "0.35rem 0 0", fontSize: "0.88rem" }}>{v.message_vi}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Isolated AI Warning Zone — plain text escaped, strictly separated from verified fields (Invariant 2) */}
-        <div
-          className={`ai-warning-zone ${final_level === "RED" ? "ai-warning-zone--RED" : ""}`}
-          style={{ marginTop: "1rem" }}
-          data-testid="isolated-ai-warning-zone"
-        >
-          <div className="ai-warning-header">
-            <strong>
-              <ShieldAlert
-                size={16}
-                aria-hidden="true"
-                style={{ verticalAlign: "text-bottom", marginRight: "0.35rem" }}
-              />
-              Khu vực cảnh báo từ lớp AI cách ly (Văn bản thuần — không phải nguồn dữ liệu thanh toán)
-            </strong>
-            <RiskBadge level={checker_result.level} showAction={false} />
-          </div>
-
-          <p className="ai-plain-text">{checker_result.explanation_vi}</p>
-
-          {checker_result.suspicious_spans.length > 0 && (
-            <div style={{ marginTop: "0.65rem" }}>
-              <div style={{ fontSize: "0.82rem", fontWeight: 700, marginBottom: "0.35rem" }}>
-                Đoạn nghi ngờ trích xuất nguyên văn từ trang bán hàng:
-              </div>
-              {checker_result.suspicious_spans.map((span, index) => (
-                <div key={index} className="suspicious-span-item">
-                  <code className="suspicious-quote">{span.text}</code>
-                  <div style={{ fontSize: "0.84rem", color: "var(--text-secondary)" }}>
-                    {span.reason_vi}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Action Footer — strictly controlled by final_level */}
-        <div
-          style={{
-            marginTop: "1.25rem",
-            paddingTop: "1rem",
-            borderTop: "1px solid var(--border-color)",
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: "0.75rem",
-            flexWrap: "wrap",
-          }}
-        >
-          {final_level === "RED" || !offer ? (
-            <div style={{ fontSize: "0.88rem", color: "var(--risk-red-text)", fontWeight: 600 }}>
-              Không thể phê duyệt giao dịch ở mức Đỏ.
-            </div>
-          ) : !isPending ? (
-            <div style={{ fontWeight: 700, color: offer.status === "APPROVED" ? "var(--risk-green-text)" : "var(--text-secondary)" }}>
-              Trạng thái đề nghị: {offer.status === "APPROVED" ? "Đã thanh toán (nonce đã tiêu thụ)" : "Đã từ chối"}
-            </div>
-          ) : final_level === "GREEN" ? (
-            <>
-              <span style={{ fontSize: "0.85rem", color: "var(--text-secondary)" }}>
-                Mức Xanh — Giao dịch hợp lệ trong khuôn khổ ủy quyền.
-              </span>
-              <div style={{ display: "flex", gap: "0.65rem", flexWrap: "wrap" }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => onRejectOffer(review.id)}
-                >
-                  <XCircle size={15} aria-hidden="true" />
-                  Từ chối
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-success"
-                  onClick={() => onApproveOffer(review.id, false)}
-                >
-                  <CheckCircle2 size={15} aria-hidden="true" />
-                  Duyệt nhanh ({formatVnd(offer.total_vnd)})
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              <span style={{ fontSize: "0.85rem", color: "var(--risk-yellow-text)", fontWeight: 600 }}>
-                Mức Vàng — Bắt buộc xác thực WebAuthn trước khi thanh toán.
-              </span>
-              <div style={{ display: "flex", gap: "0.65rem", flexWrap: "wrap" }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => onRejectOffer(review.id)}
-                >
-                  <XCircle size={15} aria-hidden="true" />
-                  Từ chối giao dịch
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-warning"
-                  onClick={() => onApproveOffer(review.id, true)}
-                >
-                  <Fingerprint size={16} aria-hidden="true" />
-                  Xác thực WebAuthn &amp; Duyệt ({formatVnd(offer.total_vnd)})
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-      </section>
-    </>
+            <label htmlFor="typed-total">
+              {canUseDevice ? "Hoặc gõ lại số tiền để duyệt" : "Gõ lại đúng số tiền để duyệt"}
+            </label>
+            <input
+              id="typed-total"
+              className="input-field"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="Nhìn số ở khung xanh rồi gõ lại"
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+            />
+            <button type="submit" className="btn btn-warning" disabled={busy || typedNumber <= 0}>
+              Duyệt
+            </button>
+          </form>
+        </>
+      )}
+    </div>
   );
 }

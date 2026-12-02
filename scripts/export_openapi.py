@@ -2,11 +2,15 @@
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
-from app.api.main import create_app
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))  # mockshops lives next to the backend, not inside it
 
-DESTINATION = Path(__file__).resolve().parents[1] / "docs" / "openapi.yaml"
+from app.api.main import create_app  # noqa: E402
+
+DESTINATION = ROOT / "docs" / "openapi.yaml"
 
 
 def render() -> str:

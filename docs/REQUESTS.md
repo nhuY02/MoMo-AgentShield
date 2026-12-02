@@ -39,3 +39,8 @@
 - Lý do: Chứng minh tính tổng quát, không chỉ học 4 fixture demo.
 - Chặn việc gì: Bộ eval/latency và tiêu chí hoàn thành chung.
 - Trạng thái: mở
+
+## Ghi chú 01/12/2026 (nhánh `luthuanhung`)
+
+- AG-001 đến AG-004 đã có bản hiện thực trên nhánh này; trạng thái bên trên giữ nguyên để chị Ý duyệt.
+- AG-004: dữ liệu đánh giá ở `backend/tests/eval/cases.json` (20 câu tấn công, 20 câu sạch), bộ đo ở `scripts/evaluate.py`, test tích hợp ở `backend/tests/integration/`.

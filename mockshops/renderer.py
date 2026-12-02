@@ -19,6 +19,7 @@ SUPPORTED_TEMPLATES: dict[str, str] = {
     "tickets": "ticket_shop.html",
     "telecom": "telecom_shop.html",
     "bills": "bill_shop.html",
+    "transport": "ride_shop.html",
 }
 
 
@@ -38,7 +39,7 @@ def render_shop_page(
     items: list[dict[str, Any]],
     order: dict[str, Any] | None = None,
 ) -> str:
-    """Render one of the 4 parameterized shop HTML templates."""
+    """Render one of the parameterized shop HTML templates."""
     template_name = SUPPORTED_TEMPLATES.get(template_key)
     if template_name is None:
         raise ValueError(

@@ -89,3 +89,56 @@ Kết nối DB từ Windows dùng 127.0.0.1 thay localhost để tránh chờ k�
 Docker chỉ bind IPv4; migration cũng có connect_timeout từ Settings.
 Tham chiếu triển khai: [Psycopg transaction](https://www.psycopg.org/psycopg3/docs/basic/transactions.html),
 [PostgreSQL trigger](https://www.postgresql.org/docs/17/sql-createtrigger.html).
+
+## D008 — Ví thử riêng cho từng khách, không có mật khẩu
+
+Mỗi lần bấm "Mở ví thử nghiệm" tạo một user, một agent có khóa Ed25519 riêng và một cookie phiên
+HttpOnly, SameSite=Strict. Nhiều giám khảo dùng cùng lúc không thấy dữ liệu của nhau: quyết định,
+đề nghị, nhật ký và shop bẫy đều gắn user_id. CSRF token suy ra từ token phiên nên tải lại trang
+vẫn dùng được. Giao diện không có ô mật khẩu, PIN hay OTP để tránh bị hiểu nhầm là trang giả mạo.
+
+## D009 — Duyệt kỹ bằng WebAuthn, hoặc gõ lại số tiền
+
+Giám khảo có thể không có vân tay hay Windows Hello. Đơn Vàng duyệt được bằng WebAuthn (challenge
+dẫn xuất từ digest của đúng đề nghị đó) hoặc gõ lại đúng tổng tiền đã ký. Cách thứ hai buộc người
+dùng đọc con số thật, và không cần nhập bí mật nào.
+
+## D010 — AI chỉ được nâng mức, và một mình AI chỉ nâng tới Vàng
+
+`policy.json` đặt `checker.max_level = YELLOW`. Nếu AI được tự chặn, bất kỳ ai cũng khóa được một
+cửa hàng bằng cách viết một câu lệnh vào phần đánh giá. Đỏ chỉ đến từ luật cứng. Muốn AI tự chặn
+thì đổi giá trị này thành RED.
+
+`INTENT_CLAIMS` đổi từ RED sang YELLOW: số tiền và người nhận luôn lấy từ registry, nên lời khai
+sai của trợ lý không làm tiền đi sai. Để Vàng thì người dùng nhìn thấy "trợ lý báo 45.000đ, đơn
+thật 450.000đ" trên màn hình duyệt, đúng kịch bản trong agent.md mục 11.
+
+## D011 — Checker gồm hai model độc lập
+
+Model quét trang đọc nội dung không đáng tin và chỉ gắn cờ. Model soát ý định quyết định đơn có
+đúng việc đã giao không, và không nhận bất kỳ chữ nào từ trang hay từ cửa hàng: tên món, tên phí
+đều lấy từ registry. Hai lần gọi chạy song song; hỏng một bên thì kết quả là Vàng.
+Luật `PAGE_HIDDEN_TEXT` phát hiện chữ giấu theo cấu trúc trang, nên vẫn chạy khi tắt AI.
+
+## D012 — UserTask chốt trước khi đọc trang shop
+
+Bước `/assistant/draft` chỉ thấy lời người dùng và registry. Người dùng xác nhận rồi `/tasks` mới
+lưu. Trang shop chỉ được đọc ở `/assistant/run`, nên lệnh ẩn không sửa được việc đã giao và luật
+`TASK_MATCH` luôn so với đúng ý người dùng.
+
+## D013 — Trang shop không chung quyền với ví
+
+`/shops/{id}` trả kèm `Content-Security-Policy: sandbox` không có allow-scripts và
+allow-same-origin. Trang do giám khảo tự viết vì vậy không chạy được script và không đọc được gì
+của ví, dù nằm cùng tên miền.
+
+## D014 — Một chuỗi kết nối vẫn đủ phân quyền
+
+Hosting PostgreSQL miễn phí thường chỉ cấp một tài khoản. Mỗi transaction chạy
+`SET LOCAL ROLE agentshield_runtime`, nên runtime không sửa được registry, không xóa được gì và
+không đụng được nhật ký, kể cả khi đăng nhập bằng tài khoản chủ.
+
+## D015 — Model giả không bao giờ thay model thật
+
+`FakeLLMClient` dùng quy tắc từ khóa, chỉ để test và chạy ngoại tuyến. Ở chế độ `provider`, hết
+hạn mức thì thử model kế tiếp, hết nữa thì Vàng; không tự chuyển về model giả.

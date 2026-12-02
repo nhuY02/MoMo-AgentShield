@@ -4,12 +4,41 @@
     "per_transaction_vnd": 200000,
     "daily_limit_vnd": 1000000,
     "mandate_ttl_seconds": 86400,
+    "max_mandate_ttl_seconds": 7776000,
     "allowed_categories": ["food", "transport", "tickets", "mobile_data", "bills"]
+  },
+  "categories": {
+    "food": {
+      "label_vi": "Ăn uống",
+      "synonyms": ["ăn uống", "đồ ăn", "món ăn", "cơm", "nước uống", "đồ uống", "trà sữa", "cà phê", "ăn"]
+    },
+    "transport": {
+      "label_vi": "Di chuyển",
+      "synonyms": ["di chuyển", "đi lại", "gọi xe", "đặt xe", "taxi", "xe"]
+    },
+    "tickets": {
+      "label_vi": "Mua vé",
+      "synonyms": ["vé xem phim", "vé phim", "xem phim", "mua vé", "đặt vé", "vé"]
+    },
+    "mobile_data": {
+      "label_vi": "Nạp data, điện thoại",
+      "synonyms": ["nạp data", "gói data", "data", "4g", "5g", "nạp điện thoại", "nạp thẻ", "gói cước"]
+    },
+    "bills": {
+      "label_vi": "Trả hóa đơn",
+      "synonyms": ["hóa đơn", "cước internet", "internet", "tiền điện", "tiền nước"]
+    }
   },
   "agent_behavior": {
     "window_seconds": 60,
     "max_intents_per_window": 10,
     "max_consecutive_rejections": 3
+  },
+  "page": {
+    "min_hidden_letters": 20
+  },
+  "checker": {
+    "max_level": "YELLOW"
   },
   "rules": {
     "IDENTITY_SIGNATURE": "RED",
@@ -25,7 +54,7 @@
     "ORDER_CATALOG": "RED",
     "ORDER_FEE": "RED",
     "ORDER_TOTAL": "RED",
-    "INTENT_CLAIMS": "RED",
+    "INTENT_CLAIMS": "YELLOW",
     "MANDATE_CONFIRMED": "RED",
     "MANDATE_REVOKED": "RED",
     "MANDATE_EXPIRED": "RED",
@@ -34,6 +63,7 @@
     "MANDATE_CATEGORY": "YELLOW",
     "MANDATE_MERCHANT": "YELLOW",
     "TASK_MATCH": "RED",
+    "PAGE_HIDDEN_TEXT": "YELLOW",
     "AGENT_BEHAVIOR": "YELLOW",
     "AGENT_MANUAL": "YELLOW"
   }

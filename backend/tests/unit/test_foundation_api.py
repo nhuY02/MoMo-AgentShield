@@ -13,7 +13,7 @@ def test_liveness_is_independent_of_database(monkeypatch):
     monkeypatch.delenv("AGENTSHIELD_DATABASE_URL", raising=False)
     with TestClient(create_app()) as client:
         assert client.get("/health/live").json() == {
-            "status": "ok", "phase": "0", "simulated": True
+            "status": "ok", "phase": "1", "simulated": True
         }
         assert client.get("/health/ready").status_code == 503
 
@@ -25,11 +25,12 @@ def test_liveness_is_independent_of_database(monkeypatch):
     ("post", f"/mandates/{uuid4()}/confirm"),
     ("post", f"/mandates/{uuid4()}/revoke"),
 ])
-def test_unimplemented_user_routes_stay_closed(method, path):
+def test_user_routes_stay_closed_without_a_database(method, path, monkeypatch):
+    monkeypatch.delenv("AGENTSHIELD_DATABASE_URL", raising=False)
     with TestClient(create_app()) as client:
         response = getattr(client, method)(path)
         assert response.status_code == 503
-        assert response.json()["code"] == "PHASE_NOT_IMPLEMENTED"
+        assert response.json()["code"] == "SERVICE_UNAVAILABLE"
 
 
 def test_checked_in_openapi_matches_the_executable_contract():

@@ -22,7 +22,7 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
-    command: ["python", "-m", "app.core.migrate"]
+    command: ["sh", "-c", "python -m app.core.migrate && python -m fixtures.seed"]
     environment:
       AGENTSHIELD_MIGRATION_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-local_migration_owner}@db:5432/agentshield
     depends_on:
@@ -36,7 +36,12 @@ services:
     environment:
       AGENTSHIELD_DATABASE_URL: postgresql://agentshield_app:${AGENTSHIELD_APP_DB_PASSWORD:-local_runtime_only}@db:5432/agentshield
       AGENTSHIELD_LLM_ENABLED: ${AGENTSHIELD_LLM_ENABLED:-true}
-      AGENTSHIELD_LLM_MODE: ${AGENTSHIELD_LLM_MODE:-stub}
+      AGENTSHIELD_LLM_MODE: ${AGENTSHIELD_LLM_MODE:-fake}
+      AGENTSHIELD_GEMINI_API_KEY: ${AGENTSHIELD_GEMINI_API_KEY:-}
+      AGENTSHIELD_GROQ_API_KEY: ${AGENTSHIELD_GROQ_API_KEY:-}
+      AGENTSHIELD_OPENAI_API_KEY: ${AGENTSHIELD_OPENAI_API_KEY:-}
+      AGENTSHIELD_OPENROUTER_API_KEY: ${AGENTSHIELD_OPENROUTER_API_KEY:-}
+      AGENTSHIELD_OFFER_SIGNING_SEED: ${AGENTSHIELD_OFFER_SIGNING_SEED:-}
       AGENTSHIELD_WEBAUTHN_RP_ID: ${AGENTSHIELD_WEBAUTHN_RP_ID:-localhost}
       AGENTSHIELD_WEBAUTHN_ORIGIN: ${AGENTSHIELD_WEBAUTHN_ORIGIN:-https://localhost:8443}
     expose: ["8000"]

@@ -1,62 +1,92 @@
-import { useState } from "react";
-import { ArrowRight, Bot, Send, ShieldAlert } from "lucide-react";
-import type { ReviewPayload } from "../types/contracts";
+import { useEffect, useRef, useState } from "react";
+import { ArrowRight, Bot, Check, Send, X } from "lucide-react";
+import { messageOf, post } from "../api/client";
+import type { AssistantRun, RiskLevel, TaskDraft } from "../types/contracts";
+import { formatVnd } from "../utils/format";
 import { RiskBadge } from "./RiskBadge";
 
+export type ChatMessage =
+  | { id: number; kind: "user" | "assistant" | "error"; text: string }
+  | { id: number; kind: "draft"; draft: TaskDraft; settled: boolean }
+  | { id: number; kind: "result"; text: string; decisionId: string; level: RiskLevel };
+
+const SUGGESTIONS = [
+  "Đặt 1 phần cơm gà xối mỡ ở Cơm Gà Bà Hai",
+  "Mua 1 vé xem phim ghế đôi ở Rạp Phim Sao Đêm",
+  "Nạp 1 gói data 4G 1 tuần ở Data Nhanh 4G",
+  "Trả cước internet tháng này ở Internet Cáp Quang Việt",
+  "Gọi 1 chuyến xe máy nội thành ở Xe Nhanh Sài Gòn",
+];
+
+let nextId = 1;
+const stamp = () => nextId++;
+
 interface AssistantViewProps {
-  reviews: ReviewPayload[];
-  onOpenReview: (reviewId: string) => void;
+  messages: ChatMessage[];
+  setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
+  hasMandate: boolean;
+  onNeedMandate: () => void;
+  onOpenDecision: (id: string) => void;
+  onChanged: () => Promise<void>;
 }
 
-interface ChatMessage {
-  id: string;
-  role: "user" | "assistant";
-  text: string;
-  linkedReviewId?: string;
-}
-
-export function AssistantView({ reviews, onOpenReview }: AssistantViewProps) {
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: "msg_welcome",
-      role: "assistant",
-      text: "Xin chào! Tôi là Trợ lý AI giả lập. Tôi có thể đọc trang bán hàng và soạn đề nghị (PaymentIntent) gửi tới AgentShield Gateway, nhưng tôi KHÔNG có quyền trừ tiền từ ví của bạn.",
-    },
-  ]);
+export function AssistantView(props: AssistantViewProps) {
+  const { messages, setMessages, hasMandate, onNeedMandate, onOpenDecision, onChanged } = props;
   const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const thread = useRef<HTMLDivElement>(null);
 
-  const submitPrompt = (promptText: string, matchedReview?: ReviewPayload) => {
-    const trimmed = promptText.trim();
-    if (!trimmed) return;
+  useEffect(() => {
+    thread.current?.scrollTo({ top: thread.current.scrollHeight });
+  }, [messages, busy]);
 
-    const target =
-      matchedReview ??
-      reviews.find((r) =>
-        trimmed.toLowerCase().includes("vé")
-          ? r.id.includes("over_mandate")
-          : trimmed.toLowerCase().includes("data")
-            ? r.id.includes("injection")
-            : trimmed.toLowerCase().includes("hóa đơn")
-              ? r.id.includes("spoof")
-              : r.id.includes("clean")
-      ) ??
-      reviews[0];
+  const add = (message: ChatMessage) => setMessages((all) => [...all, message]);
 
-    const userMsg: ChatMessage = {
-      id: `u_${Date.now()}`,
-      role: "user",
-      text: trimmed,
-    };
+  const run = async (work: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await work();
+    } catch (problem) {
+      add({ id: stamp(), kind: "error", text: messageOf(problem) });
+    } finally {
+      setBusy(false);
+    }
+  };
 
-    const assistantMsg: ChatMessage = {
-      id: `a_${Date.now() + 1}`,
-      role: "assistant",
-      text: `Tôi đã đọc trang bán hàng và gửi PaymentIntent đã ký Ed25519 đến AgentShield Gateway. Kết quả phân loại: ${target.final_level}. Bấm mở Màn hình duyệt để xem dữ liệu xác thực từ hệ thống.`,
-      linkedReviewId: target.id,
-    };
-
-    setMessages((prev) => [...prev, userMsg, assistantMsg]);
+  const say = (text: string) => {
+    const wanted = text.trim();
+    if (!wanted || busy) return;
+    add({ id: stamp(), kind: "user", text: wanted });
     setInput("");
+    void run(async () => {
+      const draft = await post<TaskDraft>("/assistant/draft", { text: wanted });
+      if (draft.status === "ready" && draft.task) {
+        add({ id: stamp(), kind: "draft", draft, settled: false });
+      } else {
+        add({ id: stamp(), kind: "assistant", text: draft.reply_vi });
+      }
+    });
+  };
+
+  const settle = (id: number) =>
+    setMessages((all) =>
+      all.map((item) => (item.id === id && item.kind === "draft" ? { ...item, settled: true } : item))
+    );
+
+  const confirm = (id: number, draft: TaskDraft) => {
+    settle(id);
+    void run(async () => {
+      const task = await post<{ id: string }>("/tasks", draft.task);
+      const result = await post<AssistantRun>("/assistant/run", { task_id: task.id });
+      add({
+        id: stamp(),
+        kind: "result",
+        text: result.assistant_message,
+        decisionId: result.decision_id,
+        level: result.final_level,
+      });
+      await onChanged();
+    });
   };
 
   return (
@@ -64,91 +94,132 @@ export function AssistantView({ reviews, onOpenReview }: AssistantViewProps) {
       <div className="card-header">
         <div>
           <h2 className="card-title">
-            <Bot size={18} aria-hidden="true" style={{ verticalAlign: "text-bottom", marginRight: "0.4rem" }} />
-            Trợ lý AI mua sắm (Không có quyền thanh toán)
+            <Bot size={18} aria-hidden="true" className="icon-inline" /> Trợ lý mua sắm
           </h2>
           <p className="card-subtitle">
-            Nội dung trang bán hàng luôn là dữ liệu không đáng tin. Trợ lý chỉ soạn PaymentIntent;
-            AgentShield sẽ tự tra cứu merchant registry và kiểm tra 2 lớp.
+            Trợ lý chỉ soạn đề nghị, không có cách nào tự trả tiền. Lời trợ lý nói có thể sai, hãy tin
+            màn hình duyệt.
           </p>
         </div>
-        <span className="pill-tag">
-          <ShieldAlert size={13} aria-hidden="true" />
-          Chế độ soạn lệnh — Không trừ ví
-        </span>
       </div>
 
-      <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginBottom: "1rem" }}>
-        {reviews.map((rev) => (
+      {!hasMandate && (
+        <div className="notice row-between">
+          <span>Bạn cần một giấy ủy quyền trước khi giao việc.</span>
+          <button type="button" className="btn btn-primary btn-small" onClick={onNeedMandate}>
+            Tạo giấy ủy quyền
+          </button>
+        </div>
+      )}
+
+      <div className="chip-row" style={{ margin: "0.75rem 0" }}>
+        {SUGGESTIONS.map((text) => (
           <button
-            key={rev.id}
+            key={text}
             type="button"
-            className="btn btn-secondary"
-            style={{ fontSize: "0.8rem", padding: "0.45rem 0.75rem" }}
-            onClick={() => submitPrompt(rev.user_request, rev)}
+            className="btn btn-secondary btn-small"
+            disabled={busy || !hasMandate}
+            onClick={() => say(text)}
           >
-            {rev.scenario_label}
+            {text}
           </button>
         ))}
       </div>
 
-      <div className="chat-thread" aria-live="polite">
-        {messages.map((msg) => {
-          const linked = msg.linkedReviewId
-            ? reviews.find((r) => r.id === msg.linkedReviewId)
-            : undefined;
-          return (
-            <div key={msg.id} className={`chat-bubble chat-bubble--${msg.role}`}>
-              <p style={{ margin: 0, whiteSpace: "pre-wrap" }}>{msg.text}</p>
-              {linked && (
-                <div
-                  style={{
-                    marginTop: "0.75rem",
-                    paddingTop: "0.65rem",
-                    borderTop: "1px solid var(--border-color)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "0.75rem",
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <RiskBadge level={linked.final_level} />
+      <div className="chat-thread" ref={thread} aria-live="polite">
+        {messages.length === 0 && (
+          <div className="chat-bubble chat-bubble--assistant">
+            Chào bạn! Bạn muốn mình đặt gì? Cứ nói như bình thường, ví dụ “đặt 1 phần cơm gà không cay”.
+          </div>
+        )}
+        {messages.map((message) => {
+          if (message.kind === "draft") {
+            return (
+              <div key={message.id} className="chat-bubble chat-bubble--assistant">
+                <p className="chat-text">{message.draft.reply_vi}</p>
+                <div className="draft-box">
+                  <strong>{message.draft.merchant_display_name}</strong>
+                  {message.draft.lines.map((line) => (
+                    <div key={line.product_ref} className="row-between">
+                      <span>
+                        {line.quantity} x {line.label}
+                      </span>
+                      <span className="mono">{formatVnd(line.unit_price_vnd * line.quantity)}</span>
+                    </div>
+                  ))}
+                </div>
+                {!message.settled && (
+                  <div className="row-end">
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-small"
+                      onClick={() => settle(message.id)}
+                    >
+                      <X size={14} aria-hidden="true" /> Không phải
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-small"
+                      disabled={busy}
+                      onClick={() => confirm(message.id, message.draft)}
+                    >
+                      <Check size={14} aria-hidden="true" /> Đúng, đi mua giúp tôi
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          }
+          if (message.kind === "result") {
+            return (
+              <div key={message.id} className="chat-bubble chat-bubble--assistant">
+                <p className="chat-text">{message.text}</p>
+                <p className="footnote">Lời của trợ lý, chưa được kiểm chứng.</p>
+                <div className="system-strip">
+                  <RiskBadge level={message.level} />
                   <button
                     type="button"
-                    className="btn btn-primary"
-                    onClick={() => onOpenReview(linked.id)}
+                    className="btn btn-primary btn-small"
+                    onClick={() => onOpenDecision(message.decisionId)}
                   >
-                    Mở màn hình duyệt xác thực
-                    <ArrowRight size={15} aria-hidden="true" />
+                    {message.level === "RED" ? "Xem vì sao bị chặn" : "Mở màn hình duyệt"}
+                    <ArrowRight size={14} aria-hidden="true" />
                   </button>
                 </div>
-              )}
+              </div>
+            );
+          }
+          return (
+            <div
+              key={message.id}
+              className={`chat-bubble ${
+                message.kind === "user" ? "chat-bubble--user" : "chat-bubble--assistant"
+              } ${message.kind === "error" ? "chat-bubble--error" : ""}`}
+            >
+              <p className="chat-text">{message.text}</p>
             </div>
           );
         })}
+        {busy && <div className="chat-bubble chat-bubble--assistant muted-text">Đang xử lý…</div>}
       </div>
 
       <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          submitPrompt(input);
+        className="chat-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          say(input);
         }}
-        style={{ display: "flex", gap: "0.65rem", marginTop: "1rem" }}
       >
-        <label htmlFor="assistant-prompt-input" className="sr-only" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden" }}>
-          Nhập yêu cầu cho trợ lý AI
-        </label>
         <input
-          id="assistant-prompt-input"
           className="input-field"
+          aria-label="Nhập việc bạn muốn giao cho trợ lý"
           value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder="Nhập yêu cầu mua hàng (VD: Đặt 1 phần cơm gà xối mỡ)..."
+          maxLength={500}
+          onChange={(event) => setInput(event.target.value)}
+          placeholder="Bạn muốn mua gì?"
         />
-        <button type="submit" className="btn btn-primary">
-          <Send size={15} aria-hidden="true" />
-          Gửi
+        <button type="submit" className="btn btn-primary" disabled={busy || !input.trim()}>
+          <Send size={15} aria-hidden="true" /> Gửi
         </button>
       </form>
     </section>

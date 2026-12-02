@@ -1,8 +1,8 @@
-name: backend-foundation
+name: agentshield
 on:
   pull_request:
   push:
-    branches: [main, codex/core]
+    branches: [main, codex/core, ag/ui, luthuanhung]
 
 jobs:
   pytest:
@@ -28,7 +28,21 @@ jobs:
           python-version: "3.12"
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --frozen --extra dev
-      - run: uv run ruff check backend scripts
+      - run: uv run ruff check backend mockshops fixtures scripts
       - run: uv run python scripts/export_openapi.py --check
       - run: uv run pytest
       - run: docker compose config --quiet
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run build

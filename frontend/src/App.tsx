@@ -1,158 +1,131 @@
-import { useState } from "react";
-import {
-  Bot,
-  FileCheck2,
-  ScrollText,
-  Shield,
-  ShieldCheck,
-  ShieldOff,
-  Wallet,
-} from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Bot, FileCheck2, FlaskConical, RotateCcw, ScrollText, Shield, ShieldCheck, ShieldOff, Wallet as WalletIcon } from "lucide-react";
+import { ApiError, api, messageOf, post, setCsrfToken } from "./api/client";
 import { ApprovalView } from "./components/ApprovalView";
-import { AssistantView } from "./components/AssistantView";
+import { AssistantView, type ChatMessage } from "./components/AssistantView";
 import { AuditView } from "./components/AuditView";
 import { ConfirmRevokeDialog } from "./components/ConfirmRevokeDialog";
+import { LabView } from "./components/LabView";
 import { MandateView } from "./components/MandateView";
 import { WalletView } from "./components/WalletView";
-import {
-  INITIAL_AGENTS,
-  INITIAL_AUDIT_EVENTS,
-  INITIAL_BALANCE_VND,
-  INITIAL_MANDATES,
-  STAGE0_MOCK_REVIEWS,
-} from "./data/mockFixtures";
-import type { AuditEvent, Mandate, MandateRule, ReviewPayload } from "./types/contracts";
+import type { Agent, AgentMode, DecisionSummary, Mandate, SessionInfo, Wallet } from "./types/contracts";
 
-type TabKey = "wallet" | "assistant" | "approval" | "mandate" | "audit";
+type Tab = "wallet" | "assistant" | "approval" | "mandate" | "lab" | "audit";
+
+interface World {
+  wallet: Wallet;
+  mandates: Mandate[];
+  agents: Agent[];
+  decisions: DecisionSummary[];
+  loadedAt: number;
+}
+
+async function loadWorld(): Promise<World> {
+  const [wallet, mandates, agents, decisions] = await Promise.all([
+    api<Wallet>("/wallet"),
+    api<{ mandates: Mandate[] }>("/mandates"),
+    api<{ agents: Agent[] }>("/agents"),
+    api<{ decisions: DecisionSummary[] }>("/decisions?limit=30"),
+  ]);
+  return {
+    wallet,
+    mandates: mandates.mandates,
+    agents: agents.agents,
+    decisions: decisions.decisions,
+    loadedAt: Date.now(),
+  };
+}
+
+const NAV: Array<{ key: Tab; label: string; Icon: typeof WalletIcon }> = [
+  { key: "wallet", label: "Ví thử nghiệm", Icon: WalletIcon },
+  { key: "mandate", label: "Giấy ủy quyền", Icon: FileCheck2 },
+  { key: "assistant", label: "Trợ lý AI", Icon: Bot },
+  { key: "approval", label: "Màn hình duyệt", Icon: ShieldCheck },
+  { key: "lab", label: "Thử tấn công", Icon: FlaskConical },
+  { key: "audit", label: "Nhật ký", Icon: ScrollText },
+];
 
 export function App() {
-  const [activeTab, setActiveTab] = useState<TabKey>("wallet");
-  const [balanceVnd, setBalanceVnd] = useState(INITIAL_BALANCE_VND);
-  const [mandates, setMandates] = useState<Mandate[]>(INITIAL_MANDATES);
-  const [reviews, setReviews] = useState<ReviewPayload[]>(STAGE0_MOCK_REVIEWS);
-  const [selectedReviewId, setSelectedReviewId] = useState<string>(STAGE0_MOCK_REVIEWS[0].id);
-  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>(INITIAL_AUDIT_EVENTS);
-  const [revokeTargetId, setRevokeTargetId] = useState<string | null>(null);
+  const [session, setSession] = useState<SessionInfo | null>(null);
+  const [world, setWorld] = useState<World | null>(null);
+  const [starting, setStarting] = useState(true);
+  const [error, setError] = useState("");
+  const [tab, setTab] = useState<Tab>("wallet");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [revokeId, setRevokeId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
 
-  const activeMandate = mandates.find((m) => m.status === "ACTIVE") ?? null;
-  const pendingCount = reviews.filter((r) => r.offer?.status === "PENDING").length;
+  const enter = useCallback(async (info: SessionInfo) => {
+    setCsrfToken(info.csrf_token);
+    setWorld(await loadWorld());
+    setSession(info);
+  }, []);
 
-  const appendAudit = (
-    event_type: AuditEvent["event_type"],
-    actor: string,
-    summary_vi: string,
-    risk_level?: AuditEvent["risk_level"]
-  ) => {
-    setAuditEvents((prev) => {
-      const prevHash = prev[0]?.entry_hash ?? "0000000000000000";
-      const nextHash = Math.random().toString(16).slice(2, 18).padEnd(16, "0");
-      const nextEvent: AuditEvent = {
-        id: `aud_${Date.now()}`,
-        timestamp: new Date().toISOString(),
-        event_type,
-        actor,
-        risk_level,
-        summary_vi,
-        prev_hash: prevHash,
-        entry_hash: nextHash,
-      };
-      return [nextEvent, ...prev];
-    });
+  useEffect(() => {
+    api<SessionInfo>("/session")
+      .then(enter)
+      .catch((problem: unknown) => {
+        if (!(problem instanceof ApiError) || problem.status !== 401) setError(messageOf(problem));
+      })
+      .finally(() => setStarting(false));
+  }, [enter]);
+
+  const refresh = useCallback(async () => {
+    try {
+      setWorld(await loadWorld());
+      setError("");
+    } catch (problem) {
+      setError(messageOf(problem));
+      if (problem instanceof ApiError && problem.status === 401) setSession(null);
+    }
+  }, []);
+
+  const open = async () => {
+    setStarting(true);
+    setError("");
+    try {
+      await enter(await post<SessionInfo>("/session"));
+      setMessages([]);
+      setSelected(null);
+      setTab("mandate");
+    } catch (problem) {
+      setError(messageOf(problem));
+    } finally {
+      setStarting(false);
+    }
   };
 
-  const handleConfirmMandate = (rawInstruction: string, rules: MandateRule) => {
-    const newId = `mnd_${Date.now().toString().slice(-6)}`;
-    const now = new Date().toISOString();
-    const created: Mandate = {
-      id: newId,
-      user_id: "user_demo_01",
-      raw_instruction: rawInstruction,
-      rules,
-      status: "ACTIVE",
-      created_at: now,
-      confirmed_at: now,
-      revoked_at: null,
-    };
-    setMandates((prev) => [
-      created,
-      ...prev.map((m) => (m.status === "ACTIVE" ? { ...m, status: "REVOKED" as const, revoked_at: now } : m)),
-    ]);
-    appendAudit(
-      "MANDATE_CONFIRMED",
-      "user_demo_01",
-      `Người dùng xác nhận giấy ủy quyền ${newId} (${rules.max_per_tx_vnd.toLocaleString("vi-VN")}đ/GD).`,
-      "GREEN"
-    );
+  const perform = async (work: () => Promise<unknown>) => {
+    setError("");
+    try {
+      await work();
+    } catch (problem) {
+      setError(messageOf(problem));
+    }
+    await refresh();
   };
 
-  const handleConfirmRevoke = (mandateId: string) => {
-    const now = new Date().toISOString();
-    setMandates((prev) =>
-      prev.map((m) => (m.id === mandateId ? { ...m, status: "REVOKED", revoked_at: now } : m))
+  const activeMandate = useMemo(() => {
+    const now = world?.loadedAt ?? 0;
+    return (
+      world?.mandates.find(
+        (item) =>
+          item.status === "CONFIRMED" &&
+          Date.parse(item.rules.valid_from) <= now &&
+          Date.parse(item.rules.valid_until) > now
+      ) ?? null
     );
-    setRevokeTargetId(null);
-    appendAudit(
-      "MANDATE_REVOKED",
-      "user_demo_01",
-      `Thu hồi ngay lập tức giấy ủy quyền ${mandateId}. Mọi đề nghị chưa thực thi không còn hiệu lực.`,
-      "YELLOW"
-    );
+  }, [world]);
+
+  if (!session || !world) {
+    return <StartScreen busy={starting} error={error} onOpen={() => void open()} />;
+  }
+
+  const pending = world.decisions.filter((item) => item.offer_status === "PENDING").length;
+  const openDecision = (id: string) => {
+    setSelected(id);
+    setTab("approval");
   };
-
-  const handleApproveOffer = (reviewId: string, usedWebAuthn: boolean) => {
-    const target = reviews.find((r) => r.id === reviewId);
-    if (!target || !target.offer || target.final_level === "RED") return;
-    if (target.offer.status !== "PENDING") return;
-
-    const amount = target.offer.total_vnd;
-    setBalanceVnd((b) => Math.max(0, b - amount));
-    setReviews((prev) =>
-      prev.map((r) =>
-        r.id === reviewId && r.offer
-          ? { ...r, offer: { ...r.offer, status: "APPROVED" } }
-          : r
-      )
-    );
-    appendAudit(
-      "OFFER_APPROVED",
-      "user_demo_01",
-      `Phê duyệt ${target.offer.offer_id} (${amount.toLocaleString("vi-VN")}đ)${
-        usedWebAuthn ? " qua WebAuthn" : " (duyệt nhanh)"
-      } và tiêu thụ nonce ${target.offer.nonce}.`,
-      target.final_level
-    );
-  };
-
-  const handleRejectOffer = (reviewId: string) => {
-    const target = reviews.find((r) => r.id === reviewId);
-    if (!target || !target.offer) return;
-    setReviews((prev) =>
-      prev.map((r) =>
-        r.id === reviewId && r.offer
-          ? { ...r, offer: { ...r.offer, status: "REJECTED" } }
-          : r
-      )
-    );
-    appendAudit(
-      "OFFER_BLOCKED",
-      "user_demo_01",
-      `Người dùng từ chối đề nghị ${target.offer.offer_id}.`,
-      "YELLOW"
-    );
-  };
-
-  const openReview = (reviewId: string) => {
-    setSelectedReviewId(reviewId);
-    setActiveTab("approval");
-  };
-
-  const navItems: Array<{ key: TabKey; label: string; Icon: typeof Wallet; badge?: number }> = [
-    { key: "wallet", label: "Ví MoMo", Icon: Wallet },
-    { key: "assistant", label: "Trợ lý AI", Icon: Bot },
-    { key: "approval", label: "Màn hình duyệt", Icon: ShieldCheck, badge: pendingCount },
-    { key: "mandate", label: "Ủy quyền", Icon: FileCheck2 },
-    { key: "audit", label: "Nhật ký", Icon: ScrollText },
-  ];
 
   return (
     <div className="app-shell">
@@ -162,35 +135,36 @@ export function App() {
             <Shield size={22} />
           </div>
           <div>
-            <p className="brand-title">MoMo AgentShield</p>
-            <p className="brand-subtitle">Giả lập bảo vệ thanh toán AI</p>
+            <p className="brand-title">AgentShield</p>
+            <p className="brand-subtitle">Ví thử nghiệm, không phải ví thật</p>
           </div>
         </div>
-
         <nav>
           <ul className="nav-list">
-            {navItems.map(({ key, label, Icon, badge }) => (
+            {NAV.map(({ key, label, Icon }) => (
               <li key={key}>
                 <button
                   type="button"
                   className="nav-btn"
-                  aria-current={activeTab === key ? "page" : undefined}
-                  onClick={() => setActiveTab(key)}
+                  aria-current={tab === key ? "page" : undefined}
+                  onClick={() => {
+                    setTab(key);
+                    void refresh();
+                  }}
                 >
                   <span className="nav-btn-left">
                     <Icon size={18} aria-hidden="true" />
                     <span>{label}</span>
                   </span>
-                  {badge ? <span className="nav-count">{badge}</span> : null}
+                  {key === "approval" && pending > 0 ? <span className="nav-count">{pending}</span> : null}
                 </button>
               </li>
             ))}
           </ul>
         </nav>
-
         <div className="sidebar-footer">
-          <strong>Nguyên tắc an toàn</strong>
-          AI soạn lệnh → AgentShield kiểm tra → Người dùng duyệt. AI không bao giờ tự trừ tiền.
+          <strong>AI soạn lệnh, AgentShield kiểm tra, bạn duyệt</strong>
+          Tiền, cửa hàng và giao dịch ở đây đều là giả lập. Đừng nhập mật khẩu hay thông tin thật.
         </div>
       </aside>
 
@@ -199,71 +173,135 @@ export function App() {
           <div className="topbar-slogan">
             <ShieldCheck size={18} color="#15803d" aria-hidden="true" />
             <span>
-              <strong>Giai đoạn 0 (UI Preview):</strong> Dữ liệu mô phỏng theo hợp đồng AgentShield
+              {session.display_name}
+              {session.llm_mode === "fake" ? " · đang dùng AI mô phỏng" : ""}
+              {session.llm_enabled ? "" : " · lớp AI đang tắt"}
             </span>
           </div>
-
           <div className="topbar-actions">
+            <button type="button" className="btn btn-secondary btn-small" onClick={() => void open()}>
+              <RotateCcw size={14} aria-hidden="true" /> Làm lại từ đầu
+            </button>
             {activeMandate && (
               <button
                 type="button"
-                className="btn btn-danger"
-                onClick={() => setRevokeTargetId(activeMandate.id)}
+                className="btn btn-danger btn-small"
+                onClick={() => setRevokeId(activeMandate.id)}
               >
-                <ShieldOff size={15} aria-hidden="true" />
-                Thu hồi ủy quyền khẩn cấp
+                <ShieldOff size={14} aria-hidden="true" /> Thu hồi quyền
               </button>
             )}
           </div>
         </header>
 
         <main className="content-container">
-          {activeTab === "wallet" && (
+          {error && (
+            <div role="alert" className="notice notice--error">
+              {error}
+            </div>
+          )}
+          {tab === "wallet" && (
             <WalletView
-              balanceVnd={balanceVnd}
+              wallet={world.wallet}
               activeMandate={activeMandate}
-              agents={INITIAL_AGENTS}
-              pendingReviews={reviews}
-              recentAudit={auditEvents}
-              onNavigate={setActiveTab}
-              onSelectReview={openReview}
-              onRequestRevoke={(id) => setRevokeTargetId(id)}
+              agents={world.agents}
+              decisions={world.decisions}
+              onGo={setTab}
+              onOpenDecision={openDecision}
+              onRequestRevoke={setRevokeId}
+              onSetMode={(id: string, mode: AgentMode) =>
+                void perform(() => post(`/agents/${id}/mode`, { mode }))
+              }
             />
           )}
-
-          {activeTab === "assistant" && (
-            <AssistantView reviews={reviews} onOpenReview={openReview} />
-          )}
-
-          {activeTab === "approval" && (
-            <ApprovalView
-              reviews={reviews}
-              selectedReviewId={selectedReviewId}
-              onSelectReview={setSelectedReviewId}
-              onApproveOffer={handleApproveOffer}
-              onRejectOffer={handleRejectOffer}
-            />
-          )}
-
-          {activeTab === "mandate" && (
+          {tab === "mandate" && (
             <MandateView
-              mandates={mandates}
-              onConfirmMandate={handleConfirmMandate}
-              onRequestRevoke={(id) => setRevokeTargetId(id)}
+              mandates={world.mandates}
+              activeId={activeMandate?.id ?? null}
+              onChanged={refresh}
+              onRequestRevoke={setRevokeId}
+              onGoToAssistant={() => setTab("assistant")}
             />
           )}
-
-          {activeTab === "audit" && <AuditView events={auditEvents} />}
+          {tab === "assistant" && (
+            <AssistantView
+              messages={messages}
+              setMessages={setMessages}
+              hasMandate={activeMandate !== null}
+              onNeedMandate={() => setTab("mandate")}
+              onOpenDecision={openDecision}
+              onChanged={refresh}
+            />
+          )}
+          {tab === "approval" && (
+            <ApprovalView
+              decisions={world.decisions}
+              selectedId={selected}
+              webauthnRegistered={session.webauthn_registered}
+              onSelect={setSelected}
+              onChanged={refresh}
+            />
+          )}
+          {tab === "lab" && (
+            <LabView
+              decisions={world.decisions}
+              onChanged={refresh}
+              onOpenDecision={openDecision}
+              onGoToAssistant={() => setTab("assistant")}
+            />
+          )}
+          {tab === "audit" && <AuditView />}
         </main>
       </div>
 
       <ConfirmRevokeDialog
-        open={revokeTargetId !== null}
-        mandateId={revokeTargetId}
-        onCancel={() => setRevokeTargetId(null)}
-        onConfirm={handleConfirmRevoke}
+        open={revokeId !== null}
+        mandateId={revokeId}
+        onCancel={() => setRevokeId(null)}
+        onConfirm={(id) => {
+          setRevokeId(null);
+          void perform(() => post(`/mandates/${id}/revoke`));
+        }}
       />
     </div>
+  );
+}
+
+interface StartScreenProps {
+  busy: boolean;
+  error: string;
+  onOpen: () => void;
+}
+
+function StartScreen({ busy, error, onOpen }: StartScreenProps) {
+  return (
+    <main className="start-screen">
+      <div className="start-card">
+        <div className="brand-mark" aria-hidden="true">
+          <Shield size={22} />
+        </div>
+        <h1>AgentShield</h1>
+        <p className="start-lead">AI soạn lệnh, AgentShield kiểm tra, bạn duyệt.</p>
+        <ol className="start-steps">
+          <li>Nói bằng lời bạn cho trợ lý AI chi những gì, tối đa bao nhiêu.</li>
+          <li>Giao việc cho trợ lý. Trợ lý đọc trang bán hàng và soạn đề nghị thanh toán.</li>
+          <li>AgentShield tự tra cứu người nhận, món và giá rồi mới đưa bạn duyệt.</li>
+          <li>Thử tự dựng shop bẫy xem có lừa được ví không.</li>
+        </ol>
+        {error && (
+          <div role="alert" className="notice notice--error">
+            {error}
+          </div>
+        )}
+        <button type="button" className="btn btn-primary btn-large" disabled={busy} onClick={onOpen}>
+          {busy ? "Đang mở…" : "Mở ví thử nghiệm"}
+        </button>
+        <p className="footnote">
+          Đây là bản thử nghiệm với tiền giả lập, không phải ví MoMo và không kết nối MoMo. Bạn không cần
+          tài khoản, không nhập mật khẩu hay thông tin thật.
+        </p>
+      </div>
+    </main>
   );
 }
 

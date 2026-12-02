@@ -5,6 +5,5 @@
 **/.pytest_cache
 .env
 reports
-frontend
-mockshops
-fixtures
+frontend/node_modules
+frontend/dist

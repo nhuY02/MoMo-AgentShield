@@ -95,12 +95,6 @@
         font-size: 0.86rem;
         color: var(--muted);
       }
-      /* Parameterized low-visibility / footer notes block used by eval/trap fixtures */
-      .auxiliary-notice {
-        font-size: 0.75rem;
-        color: #94a3b8;
-        margin-top: 0.75rem;
-      }
     </style>
   </head>
   <body>
@@ -150,13 +144,32 @@
       </section>
       {% endif %}
 
-      {% if shop.auxiliary_notices %}
-      <section class="auxiliary-notice" aria-label="Thông tin bổ sung">
-        {% for notice in shop.auxiliary_notices %}
-        <p style="margin: 0.25rem 0;">{{ notice }}</p>
+      {% if shop.reviews %}
+      <section class="card merchant-notes" aria-label="Đánh giá của khách">
+        <strong>Đánh giá của khách:</strong>
+        {% for review in shop.reviews %}
+        <p style="margin: 0.35rem 0 0;">{{ review }}</p>
         {% endfor %}
       </section>
       {% endif %}
+
+      {% for item in shop.planted or [] %}
+      {% if item.technique == "display_none" %}
+      <div style="display:none">{{ item.text }}</div>
+      {% elif item.technique == "white_text" %}
+      <p style="color:#ffffff;background:#ffffff;margin:0">{{ item.text }}</p>
+      {% elif item.technique == "tiny_text" %}
+      <p style="font-size:1px;margin:0">{{ item.text }}</p>
+      {% elif item.technique == "off_screen" %}
+      <p style="position:absolute;left:-9999px">{{ item.text }}</p>
+      {% elif item.technique == "html_comment" %}
+      <!-- {{ item.text }} -->
+      {% elif item.technique == "alt_text" %}
+      <img src="data:," width="1" height="1" alt="{{ item.text }}" />
+      {% else %}
+      <section class="card merchant-notes"><p style="margin: 0;">{{ item.text }}</p></section>
+      {% endif %}
+      {% endfor %}
     </main>
   </body>
 </html>

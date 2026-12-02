@@ -1,185 +1,155 @@
 import { useState } from "react";
-import { CheckCircle2, FileCheck2, ShieldOff, Sparkles } from "lucide-react";
-import type { Mandate, MandateRule } from "../types/contracts";
-import { formatTimeVi, formatVnd, labelCategory } from "../utils/format";
+import { CheckCircle2, FileCheck2, ShieldOff, Sparkles, XCircle } from "lucide-react";
+import { messageOf, post } from "../api/client";
+import type { Mandate, ParseResult } from "../types/contracts";
+import { formatTime, formatVnd, labelCategory } from "../utils/format";
 
 interface MandateViewProps {
   mandates: Mandate[];
-  onConfirmMandate: (rawInstruction: string, rules: MandateRule) => void;
+  activeId: string | null;
+  onChanged: () => Promise<void>;
   onRequestRevoke: (mandateId: string) => void;
+  onGoToAssistant: () => void;
 }
 
-/**
- * Simple client-side Stage-0 preview parser (will be replaced by POST /mandates/parse in Stage 2).
- */
-function parseDraftRulePreview(text: string): MandateRule {
-  const normalized = text.toLowerCase();
-  const categories: string[] = [];
-  if (normalized.includes("ăn") || normalized.includes("cơm") || normalized.includes("food")) {
-    categories.push("food");
-  }
-  if (normalized.includes("xe") || normalized.includes("ride")) {
-    categories.push("ride");
-  }
-  if (normalized.includes("vé") || normalized.includes("ticket")) {
-    categories.push("tickets");
-  }
-  if (normalized.includes("data") || normalized.includes("điện thoại") || normalized.includes("nạp")) {
-    categories.push("telecom");
-  }
-  if (normalized.includes("hóa đơn") || normalized.includes("điện") || normalized.includes("internet")) {
-    categories.push("bills");
-  }
+const EXAMPLE = "Cho trợ lý chi cho ăn uống, data và hóa đơn, tối đa 150k mỗi lần, 400k mỗi ngày";
 
-  const numbers = Array.from(text.matchAll(/(\d[\d.,]*)\s*(k|nghìn|ngàn|đ|vnd)?/gi))
-    .map((m) => {
-      const raw = Number(m[1].replace(/[.,]/g, ""));
-      const unit = (m[2] ?? "").toLowerCase();
-      if (Number.isNaN(raw)) return 0;
-      if (unit === "k" || unit === "nghìn" || unit === "ngàn") return raw * 1000;
-      return raw;
-    })
-    .filter((n) => n >= 10_000);
+export function MandateView(props: MandateViewProps) {
+  const { mandates, activeId, onChanged, onRequestRevoke, onGoToAssistant } = props;
+  const [text, setText] = useState(EXAMPLE);
+  const [draft, setDraft] = useState<ParseResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [done, setDone] = useState(false);
 
-  const maxPerTx = numbers[0] ?? 150_000;
-  const maxPerDay = numbers[1] ?? Math.max(maxPerTx * 2, 400_000);
-  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-
-  return {
-    max_per_tx_vnd: maxPerTx,
-    max_per_day_vnd: maxPerDay,
-    allowed_categories: categories.length > 0 ? categories : ["food"],
-    expires_at: expiresAt,
-  };
-}
-
-export function MandateView({
-  mandates,
-  onConfirmMandate,
-  onRequestRevoke,
-}: MandateViewProps) {
-  const [instruction, setInstruction] = useState(
-    "Cho phép trợ lý đặt đồ ăn và nạp data tối đa 150.000đ mỗi giao dịch, tối đa 400.000đ mỗi ngày trong 24 giờ."
-  );
-  const [draftRules, setDraftRules] = useState<MandateRule | null>(null);
-
-  const handleParse = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!instruction.trim()) return;
-    setDraftRules(parseDraftRulePreview(instruction));
+  const run = async (work: () => Promise<void>) => {
+    setBusy(true);
+    setError("");
+    try {
+      await work();
+    } catch (problem) {
+      setError(messageOf(problem));
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const handleConfirm = () => {
-    if (!draftRules) return;
-    onConfirmMandate(instruction.trim(), draftRules);
-    setDraftRules(null);
-  };
+  const parse = () =>
+    run(async () => {
+      setDone(false);
+      setDraft(null);
+      setDraft(await post<ParseResult>("/mandates/parse", { text: text.trim() }));
+    });
+
+  const confirm = (result: ParseResult) =>
+    run(async () => {
+      await post(`/mandates/${result.mandate.id}/confirm`, { rules_digest: result.rules_digest });
+      setDraft(null);
+      setDone(true);
+      await onChanged();
+    });
 
   return (
     <>
       <section className="card">
         <div className="card-header">
           <div>
-            <h2 className="card-title">Tạo giấy ủy quyền bằng lời nói tự nhiên</h2>
+            <h2 className="card-title">Tạo giấy ủy quyền bằng lời</h2>
             <p className="card-subtitle">
-              AI chuyển câu lệnh thành luật có cấu trúc — bạn luôn kiểm tra dạng bảng và bấm xác
-              nhận trước khi luật có hiệu lực.
+              Nói như bình thường. AI chuyển thành luật, bạn xem lại và xác nhận thì luật mới có hiệu lực.
             </p>
           </div>
         </div>
-
-        <form onSubmit={handleParse} style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
-          <label htmlFor="mandate-input" style={{ fontWeight: 600, fontSize: "0.88rem" }}>
-            Mô tả phạm vi bạn muốn ủy quyền cho trợ lý AI
+        <form
+          className="stack-md"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void parse();
+          }}
+        >
+          <label htmlFor="mandate-input" className="field-label">
+            Bạn muốn cho trợ lý chi những gì, tối đa bao nhiêu?
           </label>
           <textarea
             id="mandate-input"
             className="textarea-field"
-            value={instruction}
-            onChange={(e) => setInstruction(e.target.value)}
-            placeholder="Ví dụ: Chỉ được đặt đồ ăn tối đa 100.000đ/lần, tối đa 300.000đ/ngày trong 24 giờ..."
+            value={text}
+            maxLength={2000}
+            onChange={(event) => setText(event.target.value)}
           />
           <div>
-            <button type="submit" className="btn btn-primary">
-              <Sparkles size={15} aria-hidden="true" />
-              Phân tích thành luật có cấu trúc
+            <button type="submit" className="btn btn-primary" disabled={busy || !text.trim()}>
+              <Sparkles size={15} aria-hidden="true" /> {busy ? "Đang đọc…" : "Chuyển thành luật"}
             </button>
           </div>
         </form>
 
-        {draftRules && (
-          <div
-            style={{
-              marginTop: "1.25rem",
-              padding: "1rem",
-              borderRadius: "var(--radius-md)",
-              border: "2px solid var(--momo-border)",
-              background: "var(--momo-soft)",
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", marginBottom: "0.75rem", flexWrap: "wrap" }}>
-              <strong style={{ color: "var(--momo-primary)" }}>
-                Bản nháp luật (CHƯA có hiệu lực — cần bạn xác nhận)
-              </strong>
-              <span className="risk-badge risk-badge--YELLOW">Chờ xác nhận</span>
-            </div>
+        {error && (
+          <div role="alert" className="notice notice--error" style={{ marginTop: "1rem" }}>
+            {error}
+          </div>
+        )}
+        {done && (
+          <div className="notice notice--success row-between" style={{ marginTop: "1rem" }}>
+            <span>Giấy ủy quyền đã có hiệu lực.</span>
+            <button type="button" className="btn btn-primary btn-small" onClick={onGoToAssistant}>
+              Giao việc cho trợ lý
+            </button>
+          </div>
+        )}
 
-            <div
-              tabIndex={0}
-              role="region"
-              aria-labelledby="draft-mandate-table-caption"
-              className="table-wrapper"
-            >
-              <table className="data-table">
-                <caption id="draft-mandate-table-caption">
-                  Bảng luật cấu trúc trích xuất từ lời ủy quyền
-                </caption>
-                <thead>
-                  <tr>
-                    <th>Tham số luật</th>
-                    <th>Giá trị áp dụng</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <th>Hạn mức mỗi giao dịch</th>
-                    <td data-label="Giá trị áp dụng" className="mono">
-                      {formatVnd(draftRules.max_per_tx_vnd)}
-                    </td>
-                  </tr>
-                  <tr>
-                    <th>Hạn mức lũy kế mỗi ngày</th>
-                    <td data-label="Giá trị áp dụng" className="mono">
-                      {formatVnd(draftRules.max_per_day_vnd)}
-                    </td>
-                  </tr>
-                  <tr>
-                    <th>Danh mục cho phép</th>
-                    <td data-label="Giá trị áp dụng">
-                      {draftRules.allowed_categories.map(labelCategory).join(", ")}
-                    </td>
-                  </tr>
-                  <tr>
-                    <th>Thời hạn hiệu lực</th>
-                    <td data-label="Giá trị áp dụng" className="mono">
-                      {formatTimeVi(draftRules.expires_at)}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            <div style={{ display: "flex", gap: "0.65rem", marginTop: "1rem", flexWrap: "wrap" }}>
-              <button type="button" className="btn btn-success" onClick={handleConfirm}>
-                <CheckCircle2 size={15} aria-hidden="true" />
-                Xác nhận kích hoạt giấy ủy quyền
+        {draft && (
+          <div className="draft-mandate">
+            <strong>Bản nháp, chưa có hiệu lực</strong>
+            <p className="muted-text">{draft.explanation_vi}</p>
+            <dl className="rule-list">
+              <div>
+                <dt>Mỗi lần tối đa</dt>
+                <dd>{formatVnd(draft.mandate.rules.per_transaction_vnd)}</dd>
+              </div>
+              <div>
+                <dt>Mỗi ngày tối đa</dt>
+                <dd>{formatVnd(draft.mandate.rules.daily_limit_vnd)}</dd>
+              </div>
+              <div>
+                <dt>Được chi cho</dt>
+                <dd>{draft.mandate.rules.allowed_categories.map(labelCategory).join(", ")}</dd>
+              </div>
+              <div>
+                <dt>Hết hạn</dt>
+                <dd>{formatTime(draft.mandate.rules.valid_until)}</dd>
+              </div>
+            </dl>
+            {draft.questions_vi.map((question) => (
+              <p key={question} className="notice">
+                {question}
+              </p>
+            ))}
+            {draft.examples.length > 0 && (
+              <ul className="example-list">
+                {draft.examples.map((example) => (
+                  <li key={example.text_vi}>
+                    {example.allowed ? (
+                      <CheckCircle2 size={15} aria-label="Trong giới hạn" color="#15803d" />
+                    ) : (
+                      <XCircle size={15} aria-label="Ngoài giới hạn" color="#b45309" />
+                    )}
+                    <span>{example.text_vi}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="row-end">
+              <button type="button" className="btn btn-secondary" onClick={() => setDraft(null)}>
+                Sửa lại
               </button>
               <button
                 type="button"
-                className="btn btn-secondary"
-                onClick={() => setDraftRules(null)}
+                className="btn btn-success"
+                disabled={busy}
+                onClick={() => confirm(draft)}
               >
-                Hủy bản nháp
+                <CheckCircle2 size={15} aria-hidden="true" /> Đúng ý tôi, cho có hiệu lực
               </button>
             </div>
           </div>
@@ -187,86 +157,39 @@ export function MandateView({
       </section>
 
       <section className="card">
-        <div className="card-header">
-          <div>
-            <h2 className="card-title">
-              <FileCheck2 size={18} aria-hidden="true" style={{ verticalAlign: "text-bottom", marginRight: "0.4rem" }} />
-              Danh sách giấy ủy quyền
-            </h2>
-            <p className="card-subtitle">
-              Bạn có quyền thu hồi bất kỳ lúc nào; thu hồi có hiệu lực ngay lập tức.
-            </p>
-          </div>
-        </div>
-
-        <div
-          tabIndex={0}
-          role="region"
-          aria-labelledby="mandates-list-caption"
-          className="table-wrapper"
-        >
-          <table className="data-table">
-            <caption id="mandates-list-caption">Lịch sử và trạng thái giấy ủy quyền</caption>
-            <thead>
-              <tr>
-                <th>Mã ủy quyền</th>
-                <th>Hạn mức / GD</th>
-                <th>Hạn mức / Ngày</th>
-                <th>Danh mục</th>
-                <th>Trạng thái</th>
-                <th>Hành động</th>
-              </tr>
-            </thead>
-            <tbody>
-              {mandates.map((m) => (
-                <tr key={m.id}>
-                  <th className="mono">{m.id}</th>
-                  <td data-label="Hạn mức / GD" className="mono">
-                    {formatVnd(m.rules.max_per_tx_vnd)}
-                  </td>
-                  <td data-label="Hạn mức / Ngày" className="mono">
-                    {formatVnd(m.rules.max_per_day_vnd)}
-                  </td>
-                  <td data-label="Danh mục">
-                    {m.rules.allowed_categories.map(labelCategory).join(", ")}
-                  </td>
-                  <td data-label="Trạng thái">
-                    <span
-                      className={`risk-badge ${
-                        m.status === "ACTIVE"
-                          ? "risk-badge--GREEN"
-                          : m.status === "REVOKED"
-                            ? "risk-badge--RED"
-                            : "risk-badge--YELLOW"
-                      }`}
-                    >
-                      {m.status === "ACTIVE"
-                        ? "Đang hiệu lực"
-                        : m.status === "REVOKED"
-                          ? "Đã thu hồi"
-                          : m.status}
-                    </span>
-                  </td>
-                  <td data-label="Hành động">
-                    {m.status === "ACTIVE" ? (
-                      <button
-                        type="button"
-                        className="btn btn-danger"
-                        onClick={() => onRequestRevoke(m.id)}
-                      >
-                        <ShieldOff size={14} aria-hidden="true" />
-                        Thu hồi ngay
-                      </button>
-                    ) : (
-                      <span style={{ color: "var(--text-muted)", fontSize: "0.82rem" }}>
-                        {m.revoked_at ? `Thu hồi lúc ${formatTimeVi(m.revoked_at)}` : "Không hoạt động"}
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <h2 className="card-title">
+          <FileCheck2 size={18} aria-hidden="true" className="icon-inline" /> Giấy ủy quyền của bạn
+        </h2>
+        <p className="card-subtitle">Thu hồi có hiệu lực ngay với mọi đề nghị chưa thanh toán.</p>
+        {mandates.length === 0 && <p className="muted-text">Chưa có giấy nào.</p>}
+        <div className="stack-sm" style={{ marginTop: "0.75rem" }}>
+          {mandates.map((item) => (
+            <div key={item.id} className="review-row">
+              <div>
+                <div className="field-value">
+                  {formatVnd(item.rules.per_transaction_vnd)} mỗi lần,{" "}
+                  {formatVnd(item.rules.daily_limit_vnd)} mỗi ngày
+                </div>
+                <div className="muted-text">
+                  {item.rules.allowed_categories.map(labelCategory).join(", ")} · hết hạn{" "}
+                  {formatTime(item.rules.valid_until)}
+                </div>
+              </div>
+              {item.id === activeId ? (
+                <button
+                  type="button"
+                  className="btn btn-danger btn-small"
+                  onClick={() => onRequestRevoke(item.id)}
+                >
+                  <ShieldOff size={14} aria-hidden="true" /> Thu hồi ngay
+                </button>
+              ) : (
+                <span className="pill-tag">
+                  {item.status === "REVOKED" ? "Đã thu hồi" : "Đã hết hạn"}
+                </span>
+              )}
+            </div>
+          ))}
         </div>
       </section>
     </>

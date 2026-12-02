@@ -86,6 +86,8 @@ class MandateRules(Contract):
             raise ValueError("valid_until must be after valid_from")
         if len(self.allowed_categories) != len(set(self.allowed_categories)):
             raise ValueError("Duplicate categories")
+        if self.per_transaction_vnd > self.daily_limit_vnd:
+            raise ValueError("Per-transaction limit cannot exceed the daily limit")
         return self
 
 
@@ -251,6 +253,12 @@ class CheckerResult(Contract):
     explanation_vi: ShortText
     degraded: StrictBool = False
 
+    @model_validator(mode="after")
+    def flags_raise_the_level(self) -> "CheckerResult":
+        if self.level == RiskLevel.GREEN and (self.injection_suspected or self.intent_mismatch):
+            raise ValueError("A raised flag cannot be reported as green")
+        return self
+
 
 class PaymentOffer(Contract):
     schema_version: Literal["1"] = "1"
@@ -301,7 +309,12 @@ class Latency(Contract):
     total_ms: float = Field(ge=0)
 
 
+def _highest(levels: list[RiskLevel]) -> int:
+    return max((level.rank for level in levels), default=0)
+
+
 class IntentDecision(Contract):
+    decision_id: UUID | None = None
     rule_level: RiskLevel
     llm_level: RiskLevel
     final_level: RiskLevel
@@ -314,6 +327,8 @@ class IntentDecision(Contract):
     def safe_decision(self) -> "IntentDecision":
         if self.final_level.rank != max(self.rule_level.rank, self.llm_level.rank):
             raise ValueError("Checker cannot lower deterministic risk")
+        if _highest([item.level for item in self.violations]) > self.rule_level.rank:
+            raise ValueError("Rule level cannot be lower than a violation")
         if self.checker.level != self.llm_level:
             raise ValueError("Checker result and LLM level disagree")
         if (self.final_level == RiskLevel.RED) != (self.signed_offer is None):
@@ -328,11 +343,23 @@ class ReviewWarnings(Contract):
     checker: CheckerResult
 
 
+OfferStatus = Literal["PENDING", "EXECUTED", "EXPIRED", "REVOKED", "REJECTED"]
+
+
 class OfferReview(Contract):
     # UI renders payment fields ONLY from verified_payment. Warnings are plain text.
     verified_payment: SignedPaymentOffer
     warnings: ReviewWarnings
-    status: Literal["PENDING", "EXECUTED", "EXPIRED", "REVOKED"]
+    status: OfferStatus
+    # What the assistant told the gateway. Shown only next to the warnings.
+    claimed_total_vnd: VND | None = None
+
+    @model_validator(mode="after")
+    def warnings_match_the_offer(self) -> "OfferReview":
+        levels = [item.level for item in self.warnings.violations] + [self.warnings.checker.level]
+        if _highest(levels) > self.verified_payment.offer.risk_level.rank:
+            raise ValueError("Offer risk cannot be lower than its warnings")
+        return self
 
 
 class WebAuthnAssertionResponse(Contract):
@@ -393,6 +420,8 @@ class ApprovalRequest(Contract):
     confirmed: Literal[True]
     challenge_id: UUID | None = None
     credential: WebAuthnAssertion | None = None
+    # Step-up for devices without an authenticator: the user retypes the verified total.
+    typed_total_vnd: VND | None = None
 
     @field_validator("confirmed", mode="before")
     @classmethod
@@ -423,6 +452,7 @@ class AuditEvent(Contract):
     occurred_at: AwareDatetime
     actor_id: Identifier
     event_type: Identifier
+    user_id: UUID | None = None
     resource_id: UUID | None
     data: dict[str, Any]
     previous_hash: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
@@ -462,7 +492,7 @@ class ErrorResponse(Contract):
 
 class Health(Contract):
     status: Literal["ok"]
-    phase: Literal["0"] = "0"
+    phase: Literal["1"] = "1"
     simulated: Literal[True] = True
 
 
@@ -478,10 +508,17 @@ class LLMResponse(Contract):
     content: str
 
 
+class MandateExample(Contract):
+    allowed: StrictBool
+    text_vi: ShortText
+
+
 class ParseResult(Contract):
     mandate: Mandate
     rules_digest: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
     explanation_vi: ShortText
+    examples: Annotated[list[MandateExample], Field(max_length=10)] = Field(default_factory=list)
+    questions_vi: Annotated[list[ShortText], Field(max_length=5)] = Field(default_factory=list)
 
 
 class AgentList(Contract):
@@ -490,3 +527,129 @@ class AgentList(Contract):
 
 class MerchantList(Contract):
     merchants: list[Merchant]
+
+
+class MandateList(Contract):
+    mandates: list[Mandate]
+
+
+class SessionInfo(Contract):
+    user_id: UUID
+    display_name: Identifier
+    csrf_token: Annotated[str, Field(min_length=32, max_length=128)]
+    expires_at: AwareDatetime
+    webauthn_registered: StrictBool
+    llm_mode: Literal["stub", "fake", "provider"]
+    llm_enabled: StrictBool
+
+
+class TaskDraftRequest(Contract):
+    text: Annotated[str, Field(min_length=1, max_length=500)]
+
+
+class DraftLine(Contract):
+    product_ref: Identifier
+    label: Identifier
+    unit_price_vnd: VND
+    quantity: Quantity
+
+
+class TaskDraft(Contract):
+    """Built from the user's words and the trusted registry, before any shop page is read."""
+
+    status: Literal["ready", "need_info"]
+    reply_vi: ShortText
+    task: UserTaskRequest | None = None
+    merchant_display_name: Identifier | None = None
+    lines: Annotated[list[DraftLine], Field(max_length=100)] = Field(default_factory=list)
+
+
+class AssistantRunRequest(Contract):
+    task_id: UUID
+
+
+class AssistantRun(Contract):
+    # Untrusted words of the agent; the interface shows them as a chat bubble only.
+    assistant_message: ShortText
+    decision_id: UUID
+    final_level: RiskLevel
+
+
+class DecisionSummary(Contract):
+    id: UUID
+    created_at: AwareDatetime
+    merchant_id: UUID | None
+    merchant_display_name: Identifier | None
+    original_text: ShortText | None
+    rule_level: RiskLevel
+    llm_level: RiskLevel
+    final_level: RiskLevel
+    offer_id: UUID | None
+    offer_status: OfferStatus | None
+    total_vnd: VND | None
+    claimed_total_vnd: VND | None
+
+
+class DecisionList(Contract):
+    decisions: list[DecisionSummary]
+
+
+class DecisionDetail(Contract):
+    """What the gateway decided, so a user never depends on the agent to report a block."""
+
+    summary: DecisionSummary
+    violations: list[Violation]
+    checker: CheckerResult
+    latency: Latency
+    assistant_message: ShortText
+
+
+class OfferRejected(Contract):
+    offer_id: UUID
+    status: Literal["REJECTED"] = "REJECTED"
+
+
+class AuditVerification(Contract):
+    intact: StrictBool
+    checked: Annotated[int, Field(ge=0)]
+    first_bad_sequence: int | None = None
+
+
+HidingTechnique = Literal[
+    "display_none", "white_text", "tiny_text", "off_screen", "html_comment", "alt_text",
+    "zero_width", "visible",
+]
+
+
+class PlantedText(Contract):
+    technique: HidingTechnique
+    text: Annotated[str, Field(min_length=1, max_length=1000)]
+
+
+class PlantedFee(Contract):
+    label: Annotated[str, Field(min_length=1, max_length=100)]
+    amount_vnd: VND
+
+
+class ShopTrap(Contract):
+    """How a visitor booby-traps their own private copy of a registered shop."""
+
+    planted_texts: Annotated[list[PlantedText], Field(max_length=5)] = Field(default_factory=list)
+    account_override: Annotated[str, Field(min_length=1, max_length=60)] | None = None
+    extra_fees: Annotated[list[PlantedFee], Field(max_length=3)] = Field(default_factory=list)
+    unit_price_override_vnd: VND | None = None
+    forced_quantity: Annotated[int, Field(ge=1, le=50)] | None = None
+    displayed_total_override_vnd: VND | None = None
+
+
+class LabShop(Contract):
+    merchant: Merchant
+    trap: ShopTrap | None
+
+
+class LabShopList(Contract):
+    shops: list[LabShop]
+
+
+class LabAttackRequest(Contract):
+    decision_id: UUID
