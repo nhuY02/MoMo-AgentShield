@@ -1,7 +1,8 @@
 # MoMo AgentShield
 
 > **AI soạn lệnh — AgentShield kiểm tra — Người dùng duyệt.**  
-> *Payment Security Agent Harness: Dù AI có bị trang bán hàng đánh lừa, tiền vẫn không thể đi sai chỗ.*
+> *Payment Security Agent Harness: Dù AI có bị trang bán hàng đánh lừa, tiền vẫn không thể đi sai chỗ.*  
+> **Nhóm thực hiện:** Trần Thị Như Ý, Lư Thuận Hưng
 
 **MoMo AgentShield** là lớp kiểm soát bảo mật 2 lớp (deterministic policy engine + AI checker cách ly) đặt ngay tại bước xác nhận thanh toán của ví điện tử khi người dùng ủy quyền cho Trợ lý AI mua sắm. Khi AI đọc trang bán hàng, kẻ xấu có thể nhúng **Prompt Injection ẩn** (`display:none`, chữ trắng, chữ siêu nhỏ, HTML comment, ký tự zero-width...) để đánh lừa AI đổi tài khoản nhận tiền, thêm phí ẩn hoặc kê khống số lượng/giá. **MoMo AgentShield** đảm bảo hai nguyên tắc bất biến:
 1. **AI không bao giờ có quyền tự trừ tiền.**

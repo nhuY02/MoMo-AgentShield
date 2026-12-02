@@ -1,5 +1,6 @@
 # BÁO CÁO ĐÁNH GIÁ CHẤT LƯỢNG E2E (QA SCORING REPORT)
 **Dự án:** MoMo AgentShield — Ví điện tử mô phỏng tích hợp Trợ lý AI mua sắm & Cổng kiểm soát thanh toán 2 lớp  
+**Nhóm thực hiện:** Trần Thị Như Ý, Lư Thuận Hưng  
 **URL kiểm thử:** `https://localhost:8443` (Docker Compose: PostgreSQL 17 + FastAPI Gateway + Caddy 2 HTTPS)  
 **Mô hình AI sử dụng (Dual Real LLM):**
 - Lớp 1 — Trợ lý mua sắm (`assistant`): `vgpt/gpt-6.1-terra` (`openai_compatible`)
