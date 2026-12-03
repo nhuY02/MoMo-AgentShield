@@ -708,8 +708,12 @@ dialog::backdrop {
   margin-top: 1.25rem;
 }
 
+.chatbot-bubble-wrap:has(.chatbot-bubble--card) {
+  width: min(560px, 82%);
+}
+
 .chatbot-bubble--card {
-  width: min(560px, 100%);
+  width: 100%;
 }
 
 .required-star {
@@ -2148,8 +2152,12 @@ dialog::backdrop {
   color: var(--risk-red-text);
 }
 
+.chatbot-bubble-wrap:has(.chatbot-bubble--card) {
+  width: min(560px, 82%);
+}
+
 .chatbot-bubble--card {
-  width: min(560px, 100%);
+  width: 100%;
 }
 
 .required-star {
