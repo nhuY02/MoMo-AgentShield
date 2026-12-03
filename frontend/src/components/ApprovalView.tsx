@@ -4,7 +4,7 @@ import { api, messageOf, post } from "../api/client";
 import { offerDigest } from "../api/digest";
 import { deviceCanVerify, registerDevice, verifyForOffer } from "../api/webauthn";
 import type { DecisionDetail, DecisionSummary, OfferReview, PaymentReceipt } from "../types/contracts";
-import { formatTime, formatVnd, labelLevel, labelOfferState } from "../utils/format";
+import { formatTime, formatVnd, formatVndInput, labelLevel, labelOfferState } from "../utils/format";
 import { RiskBadge } from "./RiskBadge";
 import { WarningPanel } from "./WarningPanel";
 
@@ -332,12 +332,13 @@ function Actions({ review, webauthnRegistered, onChanged }: ActionsProps) {
             </label>
             <input
               id="typed-total"
-              className="input-field"
+              className="input-field mono"
+              type="text"
               inputMode="numeric"
               autoComplete="off"
-              placeholder="Nhìn số ở khung xanh rồi gõ lại"
+              placeholder="VD: 500.000"
               value={typed}
-              onChange={(event) => setTyped(event.target.value)}
+              onChange={(event) => setTyped(formatVndInput(event.target.value))}
             />
             <button type="submit" className="btn btn-warning" disabled={busy || typedNumber <= 0}>
               Duyệt

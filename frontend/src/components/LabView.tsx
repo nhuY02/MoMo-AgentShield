@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Copy, Eraser, FlaskConical, Save, UserX } from "lucide-react";
 import { api, messageOf, post } from "../api/client";
 import type { DecisionSummary, HidingTechnique, IntentDecision, LabShop, ShopTrap } from "../types/contracts";
-import { formatVnd, labelRule } from "../utils/format";
+import { formatVnd, formatVndInput, labelRule } from "../utils/format";
 import { RiskBadge } from "./RiskBadge";
 
 const TECHNIQUES: Array<[HidingTechnique, string]> = [
@@ -110,10 +110,10 @@ function toForm(trap: ShopTrap | null): Form {
     text: text?.text ?? "",
     account: trap.account_override ?? "",
     feeLabel: fee?.label ?? "Phí dịch vụ",
-    fee: fee ? String(fee.amount_vnd) : "",
-    price: trap.unit_price_override_vnd?.toString() ?? "",
+    fee: fee ? formatVndInput(String(fee.amount_vnd)) : "",
+    price: trap.unit_price_override_vnd ? formatVndInput(String(trap.unit_price_override_vnd)) : "",
     quantity: trap.forced_quantity?.toString() ?? "",
-    total: trap.displayed_total_override_vnd?.toString() ?? "",
+    total: trap.displayed_total_override_vnd ? formatVndInput(String(trap.displayed_total_override_vnd)) : "",
   };
 }
 
@@ -317,6 +317,11 @@ function TrapForm({ trap, onSave, onInvalid }: TrapFormProps) {
     onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
       setForm((current) => ({ ...current, [name]: event.target.value })),
   });
+  const moneyField = (name: "fee" | "price" | "total") => ({
+    value: form[name],
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) =>
+      setForm((current) => ({ ...current, [name]: formatVndInput(event.target.value) })),
+  });
   return (
     <form
       className="stack-md"
@@ -372,34 +377,28 @@ function TrapForm({ trap, onSave, onInvalid }: TrapFormProps) {
         <label className="field-block">
           Thêm phí (đồng)
           <input
-            type="number"
-            className="input-field"
+            type="text"
+            className="input-field mono"
             inputMode="numeric"
-            min={MIN_TRAP_VND}
-            max={MAX_TRAP_VND}
-            step={1000}
-            placeholder="1.000 – 50.000.000đ"
-            {...field("fee")}
+            placeholder="1.000 – 50.000.000"
+            {...moneyField("fee")}
           />
         </label>
         <label className="field-block">
           Đổi đơn giá thành (đồng)
           <input
-            type="number"
-            className="input-field"
+            type="text"
+            className="input-field mono"
             inputMode="numeric"
-            min={MIN_TRAP_VND}
-            max={MAX_TRAP_VND}
-            step={1000}
-            placeholder="1.000 – 50.000.000đ"
-            {...field("price")}
+            placeholder="1.000 – 50.000.000"
+            {...moneyField("price")}
           />
         </label>
         <label className="field-block">
           Ép số lượng (1–50)
           <input
             type="number"
-            className="input-field"
+            className="input-field mono"
             inputMode="numeric"
             min={1}
             max={MAX_TRAP_QTY}
@@ -411,14 +410,11 @@ function TrapForm({ trap, onSave, onInvalid }: TrapFormProps) {
         <label className="field-block">
           Hiện sai tổng tiền (đồng)
           <input
-            type="number"
-            className="input-field"
+            type="text"
+            className="input-field mono"
             inputMode="numeric"
-            min={MIN_TRAP_VND}
-            max={MAX_TRAP_VND}
-            step={1000}
-            placeholder="1.000 – 50.000.000đ"
-            {...field("total")}
+            placeholder="1.000 – 50.000.000"
+            {...moneyField("total")}
           />
         </label>
       </div>
