@@ -250,10 +250,11 @@ export function App() {
   };
 
   const activeMandate = useMemo(() => {
-    const now = world?.loadedAt ?? Date.now();
+    if (!world) return null;
+    const now = world.loadedAt;
     const skewMs = 5 * 60 * 1000;
     return (
-      world?.mandates.find(
+      world.mandates.find(
         (item) =>
           item.status === "CONFIRMED" &&
           Date.parse(item.rules.valid_from) <= now + skewMs &&
