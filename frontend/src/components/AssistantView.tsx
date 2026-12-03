@@ -46,6 +46,14 @@ const MANDATE_STEPS = [
   "Đang tạo ví dụ đối chiếu để bạn kiểm tra",
 ];
 
+const REVOKE_STEPS = [
+  "Đang tra cứu giấy ủy quyền đang hiệu lực",
+  "Đang chuẩn bị xác nhận thu hồi an toàn",
+  "Đang cập nhật trạng thái giấy ủy quyền",
+];
+
+const pause = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+
 const RUN_STEPS = [
   "Đang đọc nội dung trang bán hàng",
   "Trợ lý đang soạn & ký đề nghị thanh toán",
@@ -161,7 +169,7 @@ export function AssistantView(props: AssistantViewProps) {
   const [activeId, setActiveId] = useState<string>("");
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const [busyMode, setBusyMode] = useState<"draft" | "run" | "mandate" | null>(null);
+  const [busyMode, setBusyMode] = useState<"draft" | "run" | "mandate" | "revoke" | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
   const thread = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -278,7 +286,7 @@ export function AssistantView(props: AssistantViewProps) {
 
   const run = async (
     sessionId: string,
-    mode: "draft" | "run" | "mandate",
+    mode: "draft" | "run" | "mandate" | "revoke",
     work: () => Promise<void>
   ) => {
     setElapsedSec(0);
@@ -311,8 +319,8 @@ export function AssistantView(props: AssistantViewProps) {
     setInput("");
 
     if (isMandateRevokeRequest(wanted)) {
-      void run(sessionId, "mandate", async () => {
-        const data = await api<{ mandates: Mandate[] }>("/mandates");
+      void run(sessionId, "revoke", async () => {
+        const [data] = await Promise.all([api<{ mandates: Mandate[] }>("/mandates"), pause(850)]);
         const active = data.mandates.find((m) => m.status === "CONFIRMED");
         if (!active) {
           const replyId = stamp();
@@ -378,8 +386,8 @@ export function AssistantView(props: AssistantViewProps) {
     if (!activeSession || busy) return;
     const sessionId = activeSession.id;
     settle(sessionId, msgId);
-    void run(sessionId, "mandate", async () => {
-      await post(`/mandates/${mandate.id}/revoke`);
+    void run(sessionId, "revoke", async () => {
+      await Promise.all([post(`/mandates/${mandate.id}/revoke`), pause(750)]);
       await onChanged();
       const replyId = stamp();
       appendToSession(sessionId, { id: replyId, kind: "assistant", text: "", streaming: true });
@@ -476,7 +484,13 @@ export function AssistantView(props: AssistantViewProps) {
   };
 
   const activeSteps =
-    busyMode === "run" ? RUN_STEPS : busyMode === "mandate" ? MANDATE_STEPS : DRAFT_STEPS;
+    busyMode === "run"
+      ? RUN_STEPS
+      : busyMode === "mandate"
+        ? MANDATE_STEPS
+        : busyMode === "revoke"
+          ? REVOKE_STEPS
+          : DRAFT_STEPS;
   const activeStepIndex = elapsedSec < 1.0 ? 0 : elapsedSec < 2.6 ? 1 : 2;
 
   const handleNewChat = () => {
