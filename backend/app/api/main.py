@@ -25,12 +25,26 @@ _NOT_FOUND_HTML = """<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>404 — Không tìm thấy trang | MoMo AgentShield</title>
   <style>
-    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #faf5f8; color: #1f1621; display: grid; place-items: center; min-height: 100vh; padding: 1.5rem; }
-    .box { max-width: 460px; width: 100%; background: #fff; border: 1px solid #f0d7e5; border-radius: 20px; padding: 2rem; text-align: center; box-shadow: 0 12px 32px rgba(174, 32, 112, 0.08); }
-    .badge { display: inline-block; padding: 0.35rem 0.75rem; border-radius: 999px; background: #fce7f3; color: #ae2070; font-weight: 700; font-size: 0.85rem; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, sans-serif;
+      background: #faf5f8; color: #1f1621; display: grid;
+      place-items: center; min-height: 100vh; padding: 1.5rem;
+    }
+    .box {
+      max-width: 460px; width: 100%; background: #fff;
+      border: 1px solid #f0d7e5; border-radius: 20px; padding: 2rem;
+      text-align: center; box-shadow: 0 12px 32px rgba(174, 32, 112, 0.08);
+    }
+    .badge {
+      display: inline-block; padding: 0.35rem 0.75rem; border-radius: 999px;
+      background: #fce7f3; color: #ae2070; font-weight: 700; font-size: 0.85rem;
+    }
     h1 { margin: 1rem 0 0.5rem; font-size: 1.5rem; }
     p { margin: 0 0 1.5rem; color: #5b4958; line-height: 1.55; }
-    a { display: inline-block; padding: 0.75rem 1.35rem; border-radius: 12px; background: #ae2070; color: #fff; text-decoration: none; font-weight: 600; }
+    a {
+      display: inline-block; padding: 0.75rem 1.35rem; border-radius: 12px;
+      background: #ae2070; color: #fff; text-decoration: none; font-weight: 600;
+    }
     a:hover { background: #8f185b; }
   </style>
 </head>

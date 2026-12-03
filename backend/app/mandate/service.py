@@ -253,6 +253,11 @@ class MandateService:
     def confirm(self, user_id: UUID, mandate_id: UUID, digest: str) -> Mandate:
         now = datetime.now(UTC)
         with self._db.transaction() as conn:
+            # Serialize concurrent confirmations for the same user so only one mandate is active.
+            conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                (f"agentshield:mandate:{user_id}",),
+            )
             mandate = load_mandate(conn, mandate_id, lock=True)
             if mandate is None or mandate.user_id != user_id:
                 raise Problem(404, "NOT_FOUND", "Không tìm thấy giấy ủy quyền.")

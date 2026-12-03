@@ -163,6 +163,12 @@ class ApprovalService:
                 409, "MERCHANT_CHANGED", "Thông tin cửa hàng vừa thay đổi, bạn đặt lại nhé."
             )
         if offer.approval_method == "USER_CONFIRMATION":
+            # Lock the user's wallet row before reading spent_today so concurrent approvals
+            # cannot race past the daily limit under one-tap confirmation.
+            conn.execute(
+                "SELECT id FROM agentshield.users WHERE id = %s FOR UPDATE",
+                (offer.user_id,),
+            )
             zone = ZoneInfo(self._settings.daily_timezone)
             spent = spent_today(conn, offer.user_id, now, zone)
             if spent + offer.total_vnd > mandate.rules.daily_limit_vnd:

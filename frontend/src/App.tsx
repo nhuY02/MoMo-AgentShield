@@ -93,10 +93,10 @@ export function App() {
       .finally(() => setCheckingSession(false));
   }, [enter]);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (preserveError = false) => {
     try {
       setWorld(await loadWorld());
-      setError("");
+      if (!preserveError) setError("");
     } catch (problem) {
       setError(messageOf(problem));
       if (problem instanceof ApiError && problem.status === 401) {
@@ -241,12 +241,14 @@ export function App() {
 
   const perform = async (work: () => Promise<unknown>) => {
     setError("");
+    let failed = false;
     try {
       await work();
     } catch (problem) {
+      failed = true;
       setError(messageOf(problem));
     }
-    await refresh();
+    await refresh(failed);
   };
 
   const activeMandate = useMemo(() => {

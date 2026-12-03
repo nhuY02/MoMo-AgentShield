@@ -1,9 +1,8 @@
-from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
 import hashlib
 import hmac
-import re
 import secrets
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
@@ -126,7 +125,12 @@ class SessionService:
 
     def _consume_email_code(
         self, conn: Connection, email: str, purpose: str, raw_code: str
-    ) -> UUID:
+    ) -> tuple[UUID | None, int | None]:
+        """Verify and consume a 6-digit OTP.
+
+        Returns ``(user_id, None)`` on success, or ``(None, remaining_attempts)`` on mismatch so
+        the caller can commit the incremented attempt counter before raising HTTP 400.
+        """
         code = raw_code.strip()
         if not code.isdigit() or len(code) != 6:
             raise Problem(400, "INVALID_CODE", "Mã xác thực phải gồm đúng 6 chữ số.")
@@ -141,7 +145,9 @@ class SessionService:
         ).fetchone()
         if row is None or row["expires_at"] <= now:
             raise Problem(
-                400, "CODE_EXPIRED", "Mã xác thực đã hết hạn hoặc chưa tồn tại. Bạn yêu cầu gửi lại mã nhé."
+                400,
+                "CODE_EXPIRED",
+                "Mã xác thực đã hết hạn hoặc chưa tồn tại. Bạn yêu cầu gửi lại mã nhé.",
             )
         if row["attempts"] >= self._settings.email_code_max_attempts:
             raise Problem(
@@ -155,17 +161,13 @@ class SessionService:
                 (row["id"],),
             )
             remaining = max(0, self._settings.email_code_max_attempts - (row["attempts"] + 1))
-            raise Problem(
-                400,
-                "INVALID_CODE",
-                f"Mã xác thực chưa đúng (còn {remaining} lần thử).",
-            )
+            return None, remaining
 
         conn.execute(
             "UPDATE agentshield.email_codes SET used_at = %s WHERE id = %s",
             (now, row["id"]),
         )
-        return row["user_id"]
+        return row["user_id"], None
 
     def register(
         self, address: str, email: str, password: str, display_name: str
@@ -218,7 +220,10 @@ class SessionService:
         return {
             "status": "verification_required",
             "email": clean_email,
-            "message_vi": f"Đã gửi mã xác thực 6 số tới {clean_email}. Vui lòng kiểm tra hộp thư để kích hoạt tài khoản.",
+            "message_vi": (
+                f"Đã gửi mã xác thực 6 số tới {clean_email}. "
+                "Vui lòng kiểm tra hộp thư để kích hoạt tài khoản."
+            ),
         }
 
     def verify_email(self, email: str, code: str) -> dict[str, str]:
@@ -226,19 +231,26 @@ class SessionService:
         if not EMAIL_RE.match(clean_email):
             raise Problem(400, "INVALID_EMAIL", "Email không hợp lệ.")
 
+        remaining: int | None = None
         with self._db.transaction() as conn:
-            user_id = self._consume_email_code(conn, clean_email, "VERIFY", code)
-            conn.execute(
-                "UPDATE agentshield.user_accounts SET email_verified_at = %s WHERE user_id = %s",
-                (datetime.now(UTC), user_id),
-            )
-            audit.append(
-                conn,
-                user_id=user_id,
-                actor="user",
-                event="EMAIL_VERIFIED",
-                resource_id=user_id,
-                data={},
+            user_id, remaining = self._consume_email_code(conn, clean_email, "VERIFY", code)
+            if user_id is not None:
+                conn.execute(
+                    "UPDATE agentshield.user_accounts "
+                    "SET email_verified_at = %s WHERE user_id = %s",
+                    (datetime.now(UTC), user_id),
+                )
+                audit.append(
+                    conn,
+                    user_id=user_id,
+                    actor="user",
+                    event="EMAIL_VERIFIED",
+                    resource_id=user_id,
+                    data={},
+                )
+        if remaining is not None:
+            raise Problem(
+                400, "INVALID_CODE", f"Mã xác thực chưa đúng (còn {remaining} lần thử)."
             )
         return {
             "status": "verified",
@@ -262,7 +274,10 @@ class SessionService:
         return {
             "status": "sent",
             "email": clean_email,
-            "message_vi": f"Nếu tài khoản {clean_email} chưa xác thực, mã mới đã được gửi về hộp thư.",
+            "message_vi": (
+                f"Nếu tài khoản {clean_email} chưa xác thực, "
+                "mã mới đã được gửi về hộp thư."
+            ),
         }
 
     def _login_subjects(self, clean_email: str, address: str) -> tuple[str, str]:
@@ -299,7 +314,10 @@ class SessionService:
                     raise Problem(
                         429,
                         "TOO_MANY_LOGIN_ATTEMPTS",
-                        f"Bạn đã đăng nhập sai quá nhiều lần. Vui lòng thử lại sau khoảng {minutes} phút nhé.",
+                        (
+                            "Bạn đã đăng nhập sai quá nhiều lần. "
+                            f"Vui lòng thử lại sau khoảng {minutes} phút nhé."
+                        ),
                         headers={"Retry-After": str(retry_after)},
                     )
 
@@ -335,7 +353,7 @@ class SessionService:
                 "SELECT a.user_id, a.password_hash, a.email_verified_at, u.display_name "
                 "FROM agentshield.user_accounts a "
                 "JOIN agentshield.users u ON u.id = a.user_id "
-                "WHERE a.email = %s",
+                "WHERE a.email = %s FOR SHARE OF a",
                 (clean_email,),
             ).fetchone()
             invalid = row is None or not _verify_password(password, row["password_hash"])
@@ -344,7 +362,10 @@ class SessionService:
                     raise Problem(
                         403,
                         "EMAIL_NOT_VERIFIED",
-                        "Email chưa được xác thực. Vui lòng nhập mã 6 số đã gửi về hộp thư của bạn.",
+                        (
+                            "Email chưa được xác thực. "
+                            "Vui lòng nhập mã 6 số đã gửi về hộp thư của bạn."
+                        ),
                     )
                 user_id = row["user_id"]
                 name = row["display_name"]
@@ -395,7 +416,10 @@ class SessionService:
         return {
             "status": "sent",
             "email": clean_email,
-            "message_vi": f"Nếu email {clean_email} đã đăng ký, mã đặt lại mật khẩu 6 số đã được gửi về hộp thư.",
+            "message_vi": (
+                f"Nếu email {clean_email} đã đăng ký, "
+                "mã đặt lại mật khẩu 6 số đã được gửi về hộp thư."
+            ),
         }
 
     def reset_password(self, email: str, code: str, new_password: str) -> dict[str, str]:
@@ -407,26 +431,32 @@ class SessionService:
 
         now = datetime.now(UTC)
         new_hash = _hash_password(new_password)
+        remaining: int | None = None
         with self._db.transaction() as conn:
-            user_id = self._consume_email_code(conn, clean_email, "RESET", code)
-            conn.execute(
-                "UPDATE agentshield.user_accounts "
-                "SET password_hash = %s, email_verified_at = COALESCE(email_verified_at, %s) "
-                "WHERE user_id = %s",
-                (new_hash, now, user_id),
-            )
-            conn.execute(
-                "UPDATE agentshield.user_sessions SET revoked_at = %s "
-                "WHERE user_id = %s AND revoked_at IS NULL",
-                (now, user_id),
-            )
-            audit.append(
-                conn,
-                user_id=user_id,
-                actor="user",
-                event="PASSWORD_RESET",
-                resource_id=user_id,
-                data={},
+            user_id, remaining = self._consume_email_code(conn, clean_email, "RESET", code)
+            if user_id is not None:
+                conn.execute(
+                    "UPDATE agentshield.user_accounts "
+                    "SET password_hash = %s, email_verified_at = COALESCE(email_verified_at, %s) "
+                    "WHERE user_id = %s",
+                    (new_hash, now, user_id),
+                )
+                conn.execute(
+                    "UPDATE agentshield.user_sessions SET revoked_at = %s "
+                    "WHERE user_id = %s AND revoked_at IS NULL",
+                    (now, user_id),
+                )
+                audit.append(
+                    conn,
+                    user_id=user_id,
+                    actor="user",
+                    event="PASSWORD_RESET",
+                    resource_id=user_id,
+                    data={},
+                )
+        if remaining is not None:
+            raise Problem(
+                400, "INVALID_CODE", f"Mã xác thực chưa đúng (còn {remaining} lần thử)."
             )
         return {
             "status": "reset_complete",

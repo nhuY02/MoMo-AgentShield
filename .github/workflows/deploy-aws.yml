@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  verify:
+  verify-frontend:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -26,8 +26,32 @@ jobs:
           npm run lint
           npm run build
 
+  verify-backend:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv & dependencies
+        run: |
+          python -m pip install uv
+          uv sync --frozen --extra dev
+
+      - name: Backend Ruff lint, OpenAPI contract & unit tests
+        env:
+          PYTHONPATH: backend:.
+        run: |
+          uv run ruff check backend mockshops fixtures scripts
+          uv run python scripts/export_openapi.py --check
+          uv run pytest backend/tests/unit
+
   deploy:
-    needs: verify
+    needs: [verify-frontend, verify-backend]
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main'
     steps:

@@ -3,8 +3,8 @@ import { defineConfig } from "vite";
 
 const gateway = "http://127.0.0.1:8000";
 const paths = [
-  "/session", "/wallet", "/merchants", "/mandates", "/assistant", "/tasks", "/decisions", "/offers",
-  "/webauthn", "/audit", "/agents", "/shops", "/lab", "/health",
+  "/auth", "/session", "/wallet", "/merchants", "/mandates", "/assistant", "/tasks", "/decisions",
+  "/offers", "/webauthn", "/audit", "/agents", "/shops", "/lab", "/health",
 ];
 
 // https://vite.dev/config/
