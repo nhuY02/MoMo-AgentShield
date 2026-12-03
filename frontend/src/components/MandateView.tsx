@@ -112,6 +112,7 @@ export function MandateView(props: MandateViewProps) {
         >
           <label htmlFor="mandate-input" className="field-label">
             Nhập nội dung ủy quyền cho trợ lý AI
+            <span className="required-star" aria-hidden="true">*</span>
           </label>
           <textarea
             id="mandate-input"

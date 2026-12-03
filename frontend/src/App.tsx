@@ -691,7 +691,7 @@ function StartScreen({
             {mode === "register" && (
               <div className="auth-field">
                 <label htmlFor="auth-name" className="auth-label">
-                  Tên hiển thị
+                  Tên hiển thị<span className="required-star" aria-hidden="true">*</span>
                 </label>
                 <div className="auth-input-wrap">
                   <UserIcon size={16} className="auth-input-icon" aria-hidden="true" />
@@ -711,7 +711,7 @@ function StartScreen({
 
             <div className="auth-field">
               <label htmlFor="auth-email" className="auth-label">
-                Email
+                Email<span className="required-star" aria-hidden="true">*</span>
               </label>
               <div className="auth-input-wrap">
                 <Mail size={16} className="auth-input-icon" aria-hidden="true" />
@@ -732,7 +732,7 @@ function StartScreen({
               <div className="auth-field">
                 <div className="auth-label-row">
                   <label htmlFor="auth-code" className="auth-label">
-                    Mã xác thực 6 số (gửi qua email)
+                    Mã xác thực 6 số (gửi qua email)<span className="required-star" aria-hidden="true">*</span>
                   </label>
                   {mode === "verify" && (
                     <button
@@ -772,6 +772,7 @@ function StartScreen({
                 <div className="auth-label-row">
                   <label htmlFor="auth-password" className="auth-label">
                     {mode === "reset" ? "Mật khẩu mới" : "Mật khẩu"}
+                    <span className="required-star" aria-hidden="true">*</span>
                   </label>
                   {mode === "login" && (
                     <button

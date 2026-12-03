@@ -329,6 +329,7 @@ function Actions({ review, webauthnRegistered, onChanged }: ActionsProps) {
           >
             <label htmlFor="typed-total">
               {canUseDevice ? "Hoặc gõ lại số tiền để duyệt" : "Gõ lại đúng số tiền để duyệt"}
+              <span className="required-star" aria-hidden="true">*</span>
             </label>
             <input
               id="typed-total"

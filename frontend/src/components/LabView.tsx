@@ -202,7 +202,9 @@ export function LabView({ decisions, onChanged, onOpenDecision, onGoToAssistant 
         <div className="grid-2">
           <div className="stack-md">
             <label className="field-block">
-              Cửa hàng
+              <span>
+                Cửa hàng<span className="required-star" aria-hidden="true">*</span>
+              </span>
               <select
                 className="select-field"
                 value={shopId}
@@ -337,8 +339,9 @@ function TrapForm({ trap, onSave, onInvalid }: TrapFormProps) {
       }}
     >
       <p className="muted-text" style={{ margin: 0, fontSize: "0.82rem" }}>
-        Bắt buộc điền ít nhất <strong>1 mục bẫy</strong> bên dưới; các mục để trống sẽ giữ nguyên theo
-        cửa hàng gốc.
+        Bắt buộc điền ít nhất <strong>1 mục bẫy</strong> bên dưới
+        <span className="required-star" aria-hidden="true">*</span>; các mục để trống sẽ giữ nguyên
+        theo cửa hàng gốc.
       </p>
       <label className="field-block">
         <span>

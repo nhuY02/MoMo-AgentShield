@@ -708,6 +708,12 @@ dialog::backdrop {
   margin-top: 1.25rem;
 }
 
+.required-star {
+  color: #dc2626;
+  font-weight: 700;
+  margin-left: 3px;
+}
+
 @media (max-width: 900px) {
   .app-shell {
     grid-template-columns: 1fr;
@@ -2136,6 +2142,12 @@ dialog::backdrop {
 .history-risk-dot--RED {
   background: var(--risk-red-bg);
   color: var(--risk-red-text);
+}
+
+.required-star {
+  color: #dc2626;
+  font-weight: 700;
+  margin-left: 3px;
 }
 
 @media (max-width: 900px) {
