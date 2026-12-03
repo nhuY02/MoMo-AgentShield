@@ -65,21 +65,34 @@ const MANDATE_SUGGESTION =
 
 function isMandateRevokeRequest(text: string): boolean {
   const s = text.trim().toLowerCase();
-  return /(hủy|huỷ|thu hồi|xóa|xoá|tắt|dừng|ngưng|khóa|khoá)\s+(bỏ\s+)?(giấy\s+)?(ủy quyền|uỷ quyền)/.test(s);
+  return /(hủy|huỷ|thu hồi|xóa|xoá|tắt|dừng|ngưng|khóa|khoá)\s+(bỏ\s+)?(giấy(\s+(ủy quyền|uỷ quyền))?|(ủy quyền|uỷ quyền))/.test(
+    s
+  );
 }
 
 function isMandateRequest(text: string): boolean {
   const s = text.trim().toLowerCase();
-  if (/(hiện tại|đang có|cái gì|cho phép gì|là gì|\?)/.test(s) && !/(tạo|lập|cấp|đổi|sửa|cập nhật|đặt lại)/.test(s)) {
+  if (
+    /(hiện tại|đang có|cái gì|cho phép gì|là gì|\?)/.test(s) &&
+    !/(tạo|lập|cấp|đổi|sửa|cập nhật|đặt lại|thiết lập)/.test(s)
+  ) {
     return false;
   }
-  if (/(tạo|lập|cấp|đổi|sửa|cập nhật|thiết lập|đặt)\s+(lại\s+)?(giấy\s+)?(ủy quyền|uỷ quyền|hạn mức)/.test(s)) {
+  if (
+    /(tạo|lập|cấp|đổi|sửa|cập nhật|thiết lập|đặt)\s+(lại\s+)?(giấy(\s+(ủy quyền|uỷ quyền))?|ủy quyền|uỷ quyền|hạn mức)/.test(
+      s
+    )
+  ) {
     return true;
   }
-  if (/^(ủy quyền|uỷ quyền|cho phép|cho trợ lý chi)/.test(s)) {
+  if (/^(ủy quyền|uỷ quyền|cho phép|cho trợ lý chi|chi cho)/.test(s)) {
     return true;
   }
-  if (/(ủy quyền|uỷ quyền|hạn mức)/.test(s) && /(tối đa|mỗi lần|mỗi giao dịch|mỗi ngày|\/lần|\/ngày|\d+\s*(k|nghìn|ngàn|triệu|tr|đ|vnd))/.test(s)) {
+  const hasLimitWindow = /(mỗi lần|\/lần|1 lần|mỗi giao dịch|\/giao dịch|mỗi ngày|\/ngày|1 ngày|trong ngày|tối đa)/.test(
+    s
+  );
+  const hasAmount = /\d+\s*(k|nghìn|ngàn|triệu|tr|đ|d|vnd)\b/.test(s);
+  if (hasLimitWindow && hasAmount && /(ủy quyền|uỷ quyền|hạn mức|giấy|chi cho|mỗi ngày|\/ngày|1 ngày|mỗi lần|\/lần)/.test(s)) {
     return true;
   }
   return false;
