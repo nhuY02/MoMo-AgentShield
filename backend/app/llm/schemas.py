@@ -41,6 +41,7 @@ MANDATE = _object(
 )
 
 DRAFT = _object(
+    action={"type": "string", "enum": ["order", "create_mandate", "revoke_mandate", "chat"]},
     status={"type": "string", "enum": ["ready", "need_info"]},
     merchant_id=_TEXT,
     items=_list(_object(product_ref=_TEXT, quantity=_INTEGER)),

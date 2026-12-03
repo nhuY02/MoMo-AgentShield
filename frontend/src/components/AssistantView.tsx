@@ -14,7 +14,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { api, messageOf, post } from "../api/client";
+import { messageOf, post } from "../api/client";
 import type { AssistantRun, Mandate, ParseResult, RiskLevel, TaskDraft } from "../types/contracts";
 import { formatTime, formatVnd, labelCategory } from "../utils/format";
 import { RiskBadge } from "./RiskBadge";
@@ -52,8 +52,6 @@ const REVOKE_STEPS = [
   "Đang cập nhật trạng thái giấy ủy quyền",
 ];
 
-const pause = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
-
 const RUN_STEPS = [
   "Đang đọc nội dung trang bán hàng",
   "Trợ lý đang soạn & ký đề nghị thanh toán",
@@ -62,41 +60,6 @@ const RUN_STEPS = [
 
 const MANDATE_SUGGESTION =
   "Tạo giấy ủy quyền: ăn uống, xem phim, data 4G, hóa đơn, di chuyển, tối đa 300k mỗi lần, 1 triệu mỗi ngày";
-
-function isMandateRevokeRequest(text: string): boolean {
-  const s = text.trim().toLowerCase();
-  return /(hủy|huỷ|thu hồi|xóa|xoá|tắt|dừng|ngưng|khóa|khoá)\s+(bỏ\s+)?(giấy(\s+(ủy quyền|uỷ quyền))?|(ủy quyền|uỷ quyền))/.test(
-    s
-  );
-}
-
-function isMandateRequest(text: string): boolean {
-  const s = text.trim().toLowerCase();
-  if (
-    /(hiện tại|đang có|cái gì|cho phép gì|là gì|\?)/.test(s) &&
-    !/(tạo|lập|cấp|đổi|sửa|cập nhật|đặt lại|thiết lập)/.test(s)
-  ) {
-    return false;
-  }
-  if (
-    /(tạo|lập|cấp|đổi|sửa|cập nhật|thiết lập|đặt)\s+(lại\s+)?(giấy(\s+(ủy quyền|uỷ quyền))?|ủy quyền|uỷ quyền|hạn mức)/.test(
-      s
-    )
-  ) {
-    return true;
-  }
-  if (/^(ủy quyền|uỷ quyền|cho phép|cho trợ lý chi|chi cho)/.test(s)) {
-    return true;
-  }
-  const hasLimitWindow = /(mỗi lần|\/lần|1 lần|mỗi giao dịch|\/giao dịch|mỗi ngày|\/ngày|1 ngày|trong ngày|tối đa)/.test(
-    s
-  );
-  const hasAmount = /\d+\s*(k|nghìn|ngàn|triệu|tr|đ|d|vnd)\b/.test(s);
-  if (hasLimitWindow && hasAmount && /(ủy quyền|uỷ quyền|hạn mức|giấy|chi cho|mỗi ngày|\/ngày|1 ngày|mỗi lần|\/lần)/.test(s)) {
-    return true;
-  }
-  return false;
-}
 
 interface ChatSession {
   id: string;
@@ -331,49 +294,26 @@ export function AssistantView(props: AssistantViewProps) {
     appendToSession(sessionId, { id: stamp(), kind: "user", text: wanted });
     setInput("");
 
-    if (isMandateRevokeRequest(wanted)) {
-      void run(sessionId, "revoke", async () => {
-        const [data] = await Promise.all([api<{ mandates: Mandate[] }>("/mandates"), pause(850)]);
-        const active = data.mandates.find((m) => m.status === "CONFIRMED");
-        if (!active) {
-          const replyId = stamp();
-          appendToSession(sessionId, { id: replyId, kind: "assistant", text: "", streaming: true });
-          await streamTextIntoMessage(
-            sessionId,
-            replyId,
-            "Hiện tại bạn không có giấy ủy quyền nào đang có hiệu lực để thu hồi nhé."
-          );
-          return;
-        }
-        appendToSession(sessionId, {
-          id: stamp(),
-          kind: "mandate_revoke",
-          mandate: active,
-          settled: false,
-        });
-      });
-      return;
-    }
-
-    if (isMandateRequest(wanted)) {
-      void run(sessionId, "mandate", async () => {
-        const parsed = await post<ParseResult>("/mandates/parse", { text: wanted });
-        appendToSession(sessionId, {
-          id: stamp(),
-          kind: "mandate_draft",
-          parsed,
-          settled: false,
-        });
-      });
-      return;
-    }
-
     void run(sessionId, "draft", async () => {
       const draft = await post<TaskDraft>("/assistant/draft", {
         text: wanted,
         history: lastTurns,
       });
-      if (draft.status === "ready" && draft.task) {
+      if (draft.mandate_draft) {
+        appendToSession(sessionId, {
+          id: stamp(),
+          kind: "mandate_draft",
+          parsed: draft.mandate_draft,
+          settled: false,
+        });
+      } else if (draft.mandate_to_revoke) {
+        appendToSession(sessionId, {
+          id: stamp(),
+          kind: "mandate_revoke",
+          mandate: draft.mandate_to_revoke,
+          settled: false,
+        });
+      } else if (draft.status === "ready" && draft.task) {
         appendToSession(sessionId, { id: stamp(), kind: "draft", draft, settled: false });
       } else {
         const msgId = stamp();
@@ -400,7 +340,7 @@ export function AssistantView(props: AssistantViewProps) {
     const sessionId = activeSession.id;
     settle(sessionId, msgId);
     void run(sessionId, "revoke", async () => {
-      await Promise.all([post(`/mandates/${mandate.id}/revoke`), pause(750)]);
+      await post(`/mandates/${mandate.id}/revoke`);
       await onChanged();
       const replyId = stamp();
       appendToSession(sessionId, { id: replyId, kind: "assistant", text: "", streaming: true });

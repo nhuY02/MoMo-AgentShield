@@ -568,6 +568,8 @@ class TaskDraft(Contract):
     task: UserTaskRequest | None = None
     merchant_display_name: Identifier | None = None
     lines: Annotated[list[DraftLine], Field(max_length=100)] = Field(default_factory=list)
+    mandate_draft: ParseResult | None = None
+    mandate_to_revoke: Mandate | None = None
 
 
 class AssistantRunRequest(Contract):

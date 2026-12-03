@@ -79,6 +79,8 @@ export interface TaskDraft {
   task: UserTaskRequest | null;
   merchant_display_name: string | null;
   lines: Array<CatalogItem & { quantity: number }>;
+  mandate_draft?: ParseResult | null;
+  mandate_to_revoke?: Mandate | null;
 }
 
 export interface AssistantRun {

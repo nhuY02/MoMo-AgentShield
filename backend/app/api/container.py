@@ -69,16 +69,19 @@ def build_services(settings: Settings, models: Models | None = None) -> Services
     shops = ShopService(db)
     sessions = SessionService(db, settings)
     gateway = Gateway(db, settings, policy, signer, checker, shops)
+    mandates = MandateService(db, models, settings, policy)
     return Services(
         settings=settings,
         policy=policy,
         db=db,
         sessions=sessions,
-        mandates=MandateService(db, models, settings, policy),
+        mandates=mandates,
         checker=checker,
         gateway=gateway,
         approvals=ApprovalService(db, settings, signer),
         shops=shops,
-        assistant=AssistantService(db, models, settings, gateway, shops, sessions, cache),
+        assistant=AssistantService(
+            db, models, settings, gateway, shops, sessions, cache, mandates=mandates
+        ),
         lab=LabService(db, settings, gateway),
     )
