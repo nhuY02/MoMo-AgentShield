@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Bot,
   Check,
+  CheckCircle2,
   History,
   Loader2,
   MessageSquarePlus,
@@ -11,15 +12,17 @@ import {
   Trash2,
   User,
   X,
+  XCircle,
 } from "lucide-react";
 import { messageOf, post } from "../api/client";
-import type { AssistantRun, RiskLevel, TaskDraft } from "../types/contracts";
-import { formatVnd } from "../utils/format";
+import type { AssistantRun, ParseResult, RiskLevel, TaskDraft } from "../types/contracts";
+import { formatTime, formatVnd, labelCategory } from "../utils/format";
 import { RiskBadge } from "./RiskBadge";
 
 export type ChatMessage =
   | { id: number; kind: "user" | "assistant" | "error"; text: string; time?: string; streaming?: boolean }
   | { id: number; kind: "draft"; draft: TaskDraft; settled: boolean; time?: string }
+  | { id: number; kind: "mandate_draft"; parsed: ParseResult; settled: boolean; time?: string }
   | {
       id: number;
       kind: "result";
@@ -36,11 +39,37 @@ const DRAFT_STEPS = [
   "Đang chuẩn bị bản tóm tắt xác nhận",
 ];
 
+const MANDATE_STEPS = [
+  "Đang đọc hiểu yêu cầu ủy quyền của bạn",
+  "Đang chuyển thành bảng luật chuẩn ví MoMo",
+  "Đang tạo ví dụ đối chiếu để bạn kiểm tra",
+];
+
 const RUN_STEPS = [
   "Đang đọc nội dung trang bán hàng",
   "Trợ lý đang soạn & ký đề nghị thanh toán",
   "AgentShield đang kiểm tra luật cứng & lớp AI cách ly",
 ];
+
+const MANDATE_SUGGESTION =
+  "Tạo giấy ủy quyền: ăn uống, xem phim, data 4G, hóa đơn, di chuyển, tối đa 300k mỗi lần, 1 triệu mỗi ngày";
+
+function isMandateRequest(text: string): boolean {
+  const s = text.trim().toLowerCase();
+  if (/(hiện tại|đang có|cái gì|cho phép gì|là gì|\?)/.test(s) && !/(tạo|lập|cấp|đổi|sửa|cập nhật|đặt lại)/.test(s)) {
+    return false;
+  }
+  if (/(tạo|lập|cấp|đổi|sửa|cập nhật|thiết lập|đặt)\s+(lại\s+)?(giấy\s+)?(ủy quyền|uỷ quyền|hạn mức)/.test(s)) {
+    return true;
+  }
+  if (/^(ủy quyền|uỷ quyền|cho phép|cho trợ lý chi)/.test(s)) {
+    return true;
+  }
+  if (/(ủy quyền|uỷ quyền|hạn mức)/.test(s) && /(tối đa|mỗi lần|mỗi giao dịch|mỗi ngày|\/lần|\/ngày|\d+\s*(k|nghìn|ngàn|triệu|tr|đ|vnd))/.test(s)) {
+    return true;
+  }
+  return false;
+}
 
 interface ChatSession {
   id: string;
@@ -104,6 +133,7 @@ function previewOf(messages: ChatMessage[]): string {
   const last = messages[messages.length - 1];
   if (!last) return "Chưa có tin nhắn";
   if (last.kind === "draft") return last.draft.reply_vi.slice(0, 68);
+  if (last.kind === "mandate_draft") return last.parsed.explanation_vi.slice(0, 68);
   return last.text.replace(/\s+/g, " ").slice(0, 68);
 }
 
@@ -124,7 +154,7 @@ export function AssistantView(props: AssistantViewProps) {
   const [activeId, setActiveId] = useState<string>("");
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const [busyMode, setBusyMode] = useState<"draft" | "run" | null>(null);
+  const [busyMode, setBusyMode] = useState<"draft" | "run" | "mandate" | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
   const thread = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -239,7 +269,11 @@ export function AssistantView(props: AssistantViewProps) {
     });
   };
 
-  const run = async (sessionId: string, mode: "draft" | "run", work: () => Promise<void>) => {
+  const run = async (
+    sessionId: string,
+    mode: "draft" | "run" | "mandate",
+    work: () => Promise<void>
+  ) => {
     setElapsedSec(0);
     setBusy(true);
     setBusyMode(mode);
@@ -268,6 +302,20 @@ export function AssistantView(props: AssistantViewProps) {
     const lastTurns = recentHistory.slice(-6);
     appendToSession(sessionId, { id: stamp(), kind: "user", text: wanted });
     setInput("");
+
+    if (isMandateRequest(wanted)) {
+      void run(sessionId, "mandate", async () => {
+        const parsed = await post<ParseResult>("/mandates/parse", { text: wanted });
+        appendToSession(sessionId, {
+          id: stamp(),
+          kind: "mandate_draft",
+          parsed,
+          settled: false,
+        });
+      });
+      return;
+    }
+
     void run(sessionId, "draft", async () => {
       const draft = await post<TaskDraft>("/assistant/draft", {
         text: wanted,
@@ -287,9 +335,44 @@ export function AssistantView(props: AssistantViewProps) {
     updateSession(sessionId, (s) => ({
       ...s,
       messages: s.messages.map((item) =>
-        item.id === msgId && item.kind === "draft" ? { ...item, settled: true } : item
+        item.id === msgId && (item.kind === "draft" || item.kind === "mandate_draft")
+          ? { ...item, settled: true }
+          : item
       ),
     }));
+  };
+
+  const confirmMandateInline = (msgId: number, parsed: ParseResult) => {
+    if (!activeSession || busy) return;
+    const sessionId = activeSession.id;
+    settle(sessionId, msgId);
+    void run(sessionId, "mandate", async () => {
+      await post(`/mandates/${parsed.mandate.id}/confirm`, {
+        rules_digest: parsed.rules_digest,
+      });
+      await onChanged();
+      const replyId = stamp();
+      appendToSession(sessionId, { id: replyId, kind: "assistant", text: "", streaming: true });
+      await streamTextIntoMessage(
+        sessionId,
+        replyId,
+        "Đã kích hoạt giấy ủy quyền thành công! Bạn không cần chuyển tab — cứ nhắn món hoặc dịch vụ bạn muốn mình đặt ngay tại đây nhé."
+      );
+    });
+  };
+
+  const rejectMandateInline = (sessionId: string, msgId: number) => {
+    settle(sessionId, msgId);
+    appendToSession(sessionId, { id: stamp(), kind: "user", text: "Chưa đúng ý tôi" });
+    const replyId = stamp();
+    appendToSession(sessionId, { id: replyId, kind: "assistant", text: "", streaming: true });
+    void streamTextIntoMessage(
+      sessionId,
+      replyId,
+      "Dạ mình đã hủy bản nháp giấy ủy quyền này nhé! Bạn nhắn lại hạn mức (2.000đ – 50.000.000đ) và danh mục bạn muốn cho phép để mình soạn lại giúp nha."
+    ).then(() => {
+      inputRef.current?.focus();
+    });
   };
 
   const rejectDraft = (sessionId: string, msgId: number) => {
@@ -331,7 +414,8 @@ export function AssistantView(props: AssistantViewProps) {
     });
   };
 
-  const activeSteps = busyMode === "run" ? RUN_STEPS : DRAFT_STEPS;
+  const activeSteps =
+    busyMode === "run" ? RUN_STEPS : busyMode === "mandate" ? MANDATE_STEPS : DRAFT_STEPS;
   const activeStepIndex = elapsedSec < 1.0 ? 0 : elapsedSec < 2.6 ? 1 : 2;
 
   const handleNewChat = () => {
@@ -391,9 +475,12 @@ export function AssistantView(props: AssistantViewProps) {
 
         {!hasMandate && (
           <div className="notice row-between" style={{ margin: "0.75rem 1.25rem 0" }}>
-            <span>Bạn cần một giấy ủy quyền trước khi giao việc cho trợ lý.</span>
-            <button type="button" className="btn btn-primary btn-small" onClick={onNeedMandate}>
-              Tạo giấy ủy quyền
+            <span>
+              Bạn chưa có giấy ủy quyền — cứ nhắn trực tiếp tại đây để trợ lý soạn giúp (hoặc mở tab
+              Giấy ủy quyền).
+            </span>
+            <button type="button" className="btn btn-secondary btn-small" onClick={onNeedMandate}>
+              Mở tab Giấy ủy quyền
             </button>
           </div>
         )}
@@ -438,7 +525,77 @@ export function AssistantView(props: AssistantViewProps) {
                       isUser ? "chatbot-bubble--user" : "chatbot-bubble--assistant"
                     } ${message.kind === "error" ? "chat-bubble--error" : ""}`}
                   >
-                    {message.kind === "draft" ? (
+                    {message.kind === "mandate_draft" ? (
+                      <>
+                        <p className="chatbot-text">
+                          <strong>Bản nháp giấy ủy quyền (chưa có hiệu lực)</strong>
+                          <br />
+                          {message.parsed.explanation_vi}
+                        </p>
+                        <div className="draft-box">
+                          <div className="row-between">
+                            <span>Mỗi lần tối đa</span>
+                            <strong className="mono">
+                              {formatVnd(message.parsed.mandate.rules.per_transaction_vnd)}
+                            </strong>
+                          </div>
+                          <div className="row-between">
+                            <span>Mỗi ngày tối đa</span>
+                            <strong className="mono">
+                              {formatVnd(message.parsed.mandate.rules.daily_limit_vnd)}
+                            </strong>
+                          </div>
+                          <div className="row-between">
+                            <span>Được chi cho</span>
+                            <strong>
+                              {message.parsed.mandate.rules.allowed_categories
+                                .map(labelCategory)
+                                .join(", ")}
+                            </strong>
+                          </div>
+                          <div className="row-between">
+                            <span>Hết hạn</span>
+                            <span className="mono">
+                              {formatTime(message.parsed.mandate.rules.valid_until)}
+                            </span>
+                          </div>
+                        </div>
+                        {message.parsed.examples.length > 0 && (
+                          <ul className="example-list" style={{ marginTop: "0.5rem" }}>
+                            {message.parsed.examples.map((ex) => (
+                              <li key={ex.text_vi}>
+                                {ex.allowed ? (
+                                  <CheckCircle2 size={14} color="#15803d" aria-hidden="true" />
+                                ) : (
+                                  <XCircle size={14} color="#b45309" aria-hidden="true" />
+                                )}
+                                <span>{ex.text_vi}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {!message.settled && (
+                          <div className="row-end" style={{ marginTop: "0.6rem" }}>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-small"
+                              disabled={busy}
+                              onClick={() => rejectMandateInline(activeSession.id, message.id)}
+                            >
+                              <X size={14} aria-hidden="true" /> Sửa lại
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-success btn-small"
+                              disabled={busy}
+                              onClick={() => confirmMandateInline(message.id, message.parsed)}
+                            >
+                              <CheckCircle2 size={14} aria-hidden="true" /> Đúng ý tôi, cho có hiệu lực
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    ) : message.kind === "draft" ? (
                       <>
                         <p className="chatbot-text">{message.draft.reply_vi}</p>
                         <div className="draft-box">
@@ -549,6 +706,16 @@ export function AssistantView(props: AssistantViewProps) {
 
         <footer className="chatbot-footer">
           <div className="chatbot-suggestions" aria-label="Gợi ý nhanh">
+            {!hasMandate && (
+              <button
+                type="button"
+                className="suggestion-chip"
+                disabled={busy}
+                onClick={() => say(MANDATE_SUGGESTION)}
+              >
+                + {MANDATE_SUGGESTION}
+              </button>
+            )}
             {SUGGESTIONS.map((text) => (
               <button
                 key={text}
