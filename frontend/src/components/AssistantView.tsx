@@ -14,8 +14,8 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { messageOf, post } from "../api/client";
-import type { AssistantRun, ParseResult, RiskLevel, TaskDraft } from "../types/contracts";
+import { api, messageOf, post } from "../api/client";
+import type { AssistantRun, Mandate, ParseResult, RiskLevel, TaskDraft } from "../types/contracts";
 import { formatTime, formatVnd, labelCategory } from "../utils/format";
 import { RiskBadge } from "./RiskBadge";
 
@@ -23,6 +23,7 @@ export type ChatMessage =
   | { id: number; kind: "user" | "assistant" | "error"; text: string; time?: string; streaming?: boolean }
   | { id: number; kind: "draft"; draft: TaskDraft; settled: boolean; time?: string }
   | { id: number; kind: "mandate_draft"; parsed: ParseResult; settled: boolean; time?: string }
+  | { id: number; kind: "mandate_revoke"; mandate: Mandate; settled: boolean; time?: string }
   | {
       id: number;
       kind: "result";
@@ -53,6 +54,11 @@ const RUN_STEPS = [
 
 const MANDATE_SUGGESTION =
   "Tạo giấy ủy quyền: ăn uống, xem phim, data 4G, hóa đơn, di chuyển, tối đa 300k mỗi lần, 1 triệu mỗi ngày";
+
+function isMandateRevokeRequest(text: string): boolean {
+  const s = text.trim().toLowerCase();
+  return /(hủy|huỷ|thu hồi|xóa|xoá|tắt|dừng|ngưng|khóa|khoá)\s+(bỏ\s+)?(giấy\s+)?(ủy quyền|uỷ quyền)/.test(s);
+}
 
 function isMandateRequest(text: string): boolean {
   const s = text.trim().toLowerCase();
@@ -134,6 +140,7 @@ function previewOf(messages: ChatMessage[]): string {
   if (!last) return "Chưa có tin nhắn";
   if (last.kind === "draft") return last.draft.reply_vi.slice(0, 68);
   if (last.kind === "mandate_draft") return last.parsed.explanation_vi.slice(0, 68);
+  if (last.kind === "mandate_revoke") return "Xác nhận thu hồi giấy ủy quyền hiện tại";
   return last.text.replace(/\s+/g, " ").slice(0, 68);
 }
 
@@ -303,6 +310,30 @@ export function AssistantView(props: AssistantViewProps) {
     appendToSession(sessionId, { id: stamp(), kind: "user", text: wanted });
     setInput("");
 
+    if (isMandateRevokeRequest(wanted)) {
+      void run(sessionId, "mandate", async () => {
+        const data = await api<{ mandates: Mandate[] }>("/mandates");
+        const active = data.mandates.find((m) => m.status === "CONFIRMED");
+        if (!active) {
+          const replyId = stamp();
+          appendToSession(sessionId, { id: replyId, kind: "assistant", text: "", streaming: true });
+          await streamTextIntoMessage(
+            sessionId,
+            replyId,
+            "Hiện tại bạn không có giấy ủy quyền nào đang có hiệu lực để thu hồi nhé."
+          );
+          return;
+        }
+        appendToSession(sessionId, {
+          id: stamp(),
+          kind: "mandate_revoke",
+          mandate: active,
+          settled: false,
+        });
+      });
+      return;
+    }
+
     if (isMandateRequest(wanted)) {
       void run(sessionId, "mandate", async () => {
         const parsed = await post<ParseResult>("/mandates/parse", { text: wanted });
@@ -335,11 +366,41 @@ export function AssistantView(props: AssistantViewProps) {
     updateSession(sessionId, (s) => ({
       ...s,
       messages: s.messages.map((item) =>
-        item.id === msgId && (item.kind === "draft" || item.kind === "mandate_draft")
+        item.id === msgId &&
+        (item.kind === "draft" || item.kind === "mandate_draft" || item.kind === "mandate_revoke")
           ? { ...item, settled: true }
           : item
       ),
     }));
+  };
+
+  const confirmRevokeInline = (msgId: number, mandate: Mandate) => {
+    if (!activeSession || busy) return;
+    const sessionId = activeSession.id;
+    settle(sessionId, msgId);
+    void run(sessionId, "mandate", async () => {
+      await post(`/mandates/${mandate.id}/revoke`);
+      await onChanged();
+      const replyId = stamp();
+      appendToSession(sessionId, { id: replyId, kind: "assistant", text: "", streaming: true });
+      await streamTextIntoMessage(
+        sessionId,
+        replyId,
+        "Đã thu hồi giấy ủy quyền ngay lập tức! Mọi đề nghị chưa thanh toán trước đó cũng đã hết hiệu lực. Khi nào cần, bạn cứ nhắn tạo giấy ủy quyền mới ngay tại đây nhé."
+      );
+    });
+  };
+
+  const cancelRevokeInline = (sessionId: string, msgId: number) => {
+    settle(sessionId, msgId);
+    appendToSession(sessionId, { id: stamp(), kind: "user", text: "Giữ lại giấy ủy quyền" });
+    const replyId = stamp();
+    appendToSession(sessionId, { id: replyId, kind: "assistant", text: "", streaming: true });
+    void streamTextIntoMessage(
+      sessionId,
+      replyId,
+      "Dạ mình vẫn giữ nguyên giấy ủy quyền hiện tại của bạn nhé!"
+    );
   };
 
   const confirmMandateInline = (msgId: number, parsed: ParseResult) => {
@@ -525,7 +586,52 @@ export function AssistantView(props: AssistantViewProps) {
                       isUser ? "chatbot-bubble--user" : "chatbot-bubble--assistant"
                     } ${message.kind === "error" ? "chat-bubble--error" : ""}`}
                   >
-                    {message.kind === "mandate_draft" ? (
+                    {message.kind === "mandate_revoke" ? (
+                      <>
+                        <p className="chatbot-text">
+                          <strong>Xác nhận thu hồi giấy ủy quyền hiện tại</strong>
+                          <br />
+                          Thu hồi sẽ có hiệu lực ngay lập tức với mọi đề nghị chưa thanh toán.
+                        </p>
+                        <div className="draft-box">
+                          <div className="row-between">
+                            <span>Hạn mức hiện tại</span>
+                            <strong className="mono">
+                              {formatVnd(message.mandate.rules.per_transaction_vnd)} / lần ·{" "}
+                              {formatVnd(message.mandate.rules.daily_limit_vnd)} / ngày
+                            </strong>
+                          </div>
+                          <div className="row-between">
+                            <span>Danh mục</span>
+                            <strong>
+                              {message.mandate.rules.allowed_categories
+                                .map(labelCategory)
+                                .join(", ")}
+                            </strong>
+                          </div>
+                        </div>
+                        {!message.settled && (
+                          <div className="row-end" style={{ marginTop: "0.6rem" }}>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-small"
+                              disabled={busy}
+                              onClick={() => cancelRevokeInline(activeSession.id, message.id)}
+                            >
+                              Giữ lại
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-small"
+                              disabled={busy}
+                              onClick={() => confirmRevokeInline(message.id, message.mandate)}
+                            >
+                              <X size={14} aria-hidden="true" /> Xác nhận thu hồi ngay
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    ) : message.kind === "mandate_draft" ? (
                       <>
                         <p className="chatbot-text">
                           <strong>Bản nháp giấy ủy quyền (chưa có hiệu lực)</strong>
