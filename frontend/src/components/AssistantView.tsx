@@ -551,7 +551,14 @@ export function AssistantView(props: AssistantViewProps) {
                   <div
                     className={`chatbot-bubble ${
                       isUser ? "chatbot-bubble--user" : "chatbot-bubble--assistant"
-                    } ${message.kind === "error" ? "chat-bubble--error" : ""}`}
+                    } ${message.kind === "error" ? "chat-bubble--error" : ""} ${
+                      message.kind === "draft" ||
+                      message.kind === "mandate_draft" ||
+                      message.kind === "mandate_revoke" ||
+                      message.kind === "result"
+                        ? "chatbot-bubble--card"
+                        : ""
+                    }`}
                   >
                     {message.kind === "mandate_revoke" ? (
                       <>

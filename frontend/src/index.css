@@ -708,6 +708,10 @@ dialog::backdrop {
   margin-top: 1.25rem;
 }
 
+.chatbot-bubble--card {
+  width: min(560px, 100%);
+}
+
 .required-star {
   color: #dc2626;
   font-weight: 700;
@@ -2142,6 +2146,10 @@ dialog::backdrop {
 .history-risk-dot--RED {
   background: var(--risk-red-bg);
   color: var(--risk-red-text);
+}
+
+.chatbot-bubble--card {
+  width: min(560px, 100%);
 }
 
 .required-star {
