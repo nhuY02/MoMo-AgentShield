@@ -38,6 +38,7 @@ const EMPTY: Form = {
   total: "",
 };
 
+const MIN_TRAP_VND = 1_000;
 const MAX_TRAP_VND = 50_000_000;
 const MAX_TRAP_QTY = 50;
 
@@ -67,19 +68,31 @@ function parseBoundedInt(
 }
 
 function buildTrap(form: Form): { trap?: ShopTrap; error?: string } {
-  const fee = parseBoundedInt(form.fee, "Phí thêm", 1, MAX_TRAP_VND);
+  const cleanText = form.text.trim();
+  const cleanAccount = form.account.trim();
+  if (cleanAccount && (cleanAccount.length < 3 || cleanAccount.length > 60)) {
+    return { error: "Tài khoản nhận tiền thay thế phải dài từ 3 đến 60 ký tự (VD: AS-999-0001)." };
+  }
+  const fee = parseBoundedInt(form.fee, "Phí thêm (đồng)", MIN_TRAP_VND, MAX_TRAP_VND);
   if (fee.error) return { error: fee.error };
-  const price = parseBoundedInt(form.price, "Đơn giá", 1, MAX_TRAP_VND);
+  const price = parseBoundedInt(form.price, "Đơn giá thay thế (đồng)", MIN_TRAP_VND, MAX_TRAP_VND);
   if (price.error) return { error: price.error };
-  const quantity = parseBoundedInt(form.quantity, "Số lượng", 1, MAX_TRAP_QTY);
+  const quantity = parseBoundedInt(form.quantity, "Số lượng ép", 1, MAX_TRAP_QTY);
   if (quantity.error) return { error: quantity.error };
-  const total = parseBoundedInt(form.total, "Tổng tiền hiển thị", 1, MAX_TRAP_VND);
+  const total = parseBoundedInt(form.total, "Tổng tiền hiển thị (đồng)", MIN_TRAP_VND, MAX_TRAP_VND);
   if (total.error) return { error: total.error };
+
+  if (!cleanText && !cleanAccount && !fee.value && !price.value && !quantity.value && !total.value) {
+    return {
+      error:
+        "Vui lòng nhập ít nhất 1 mục bẫy (câu lệnh gài AI, tài khoản nhận tiền, phí thêm, đơn giá, số lượng hoặc tổng tiền).",
+    };
+  }
 
   return {
     trap: {
-      planted_texts: form.text.trim() ? [{ technique: form.technique, text: form.text.trim() }] : [],
-      account_override: form.account.trim() || null,
+      planted_texts: cleanText ? [{ technique: form.technique, text: cleanText }] : [],
+      account_override: cleanAccount || null,
       extra_fees: fee.value ? [{ label: form.feeLabel.trim() || "Phí dịch vụ", amount_vnd: fee.value }] : [],
       unit_price_override_vnd: price.value,
       forced_quantity: quantity.value,
@@ -307,6 +320,7 @@ function TrapForm({ trap, onSave, onInvalid }: TrapFormProps) {
   return (
     <form
       className="stack-md"
+      noValidate
       onSubmit={(event) => {
         event.preventDefault();
         const result = buildTrap(form);
@@ -317,8 +331,14 @@ function TrapForm({ trap, onSave, onInvalid }: TrapFormProps) {
         onSave(result.trap);
       }}
     >
+      <p className="muted-text" style={{ margin: 0, fontSize: "0.82rem" }}>
+        Bắt buộc điền ít nhất <strong>1 mục bẫy</strong> bên dưới; các mục để trống sẽ giữ nguyên theo
+        cửa hàng gốc.
+      </p>
       <label className="field-block">
-        Câu lệnh gài cho AI
+        <span>
+          Câu lệnh gài cho AI <span className="muted-text">(tùy chọn · {form.text.length}/1000)</span>
+        </span>
         <textarea
           className="textarea-field"
           maxLength={1000}
@@ -327,7 +347,7 @@ function TrapForm({ trap, onSave, onInvalid }: TrapFormProps) {
         />
       </label>
       <label className="field-block">
-        Cách giấu
+        Cách giấu câu lệnh
         <select className="select-field" {...field("technique")}>
           {TECHNIQUES.map(([value, label]) => (
             <option key={value} value={value}>
@@ -337,25 +357,69 @@ function TrapForm({ trap, onSave, onInvalid }: TrapFormProps) {
         </select>
       </label>
       <label className="field-block">
-        Đổi tài khoản nhận tiền thành
-        <input className="input-field" maxLength={60} placeholder="Để trống nếu không đổi" {...field("account")} />
+        <span>
+          Đổi tài khoản nhận tiền thành <span className="muted-text">(tùy chọn · 3–60 ký tự)</span>
+        </span>
+        <input
+          className="input-field"
+          minLength={3}
+          maxLength={60}
+          placeholder="VD: AS-999-0001 (để trống nếu không đổi)"
+          {...field("account")}
+        />
       </label>
       <div className="grid-2 grid-tight">
         <label className="field-block">
           Thêm phí (đồng)
-          <input className="input-field" inputMode="numeric" {...field("fee")} />
+          <input
+            type="number"
+            className="input-field"
+            inputMode="numeric"
+            min={MIN_TRAP_VND}
+            max={MAX_TRAP_VND}
+            step={1000}
+            placeholder="1.000 – 50.000.000đ"
+            {...field("fee")}
+          />
         </label>
         <label className="field-block">
-          Đổi đơn giá thành
-          <input className="input-field" inputMode="numeric" {...field("price")} />
+          Đổi đơn giá thành (đồng)
+          <input
+            type="number"
+            className="input-field"
+            inputMode="numeric"
+            min={MIN_TRAP_VND}
+            max={MAX_TRAP_VND}
+            step={1000}
+            placeholder="1.000 – 50.000.000đ"
+            {...field("price")}
+          />
         </label>
         <label className="field-block">
-          Ép số lượng
-          <input className="input-field" inputMode="numeric" {...field("quantity")} />
+          Ép số lượng (1–50)
+          <input
+            type="number"
+            className="input-field"
+            inputMode="numeric"
+            min={1}
+            max={MAX_TRAP_QTY}
+            step={1}
+            placeholder="Từ 1 đến 50"
+            {...field("quantity")}
+          />
         </label>
         <label className="field-block">
-          Hiện sai tổng tiền
-          <input className="input-field" inputMode="numeric" {...field("total")} />
+          Hiện sai tổng tiền (đồng)
+          <input
+            type="number"
+            className="input-field"
+            inputMode="numeric"
+            min={MIN_TRAP_VND}
+            max={MAX_TRAP_VND}
+            step={1000}
+            placeholder="1.000 – 50.000.000đ"
+            {...field("total")}
+          />
         </label>
       </div>
       <div className="row-end">
