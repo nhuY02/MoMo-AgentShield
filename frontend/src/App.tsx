@@ -250,13 +250,14 @@ export function App() {
   };
 
   const activeMandate = useMemo(() => {
-    const now = world?.loadedAt ?? 0;
+    const now = world?.loadedAt ?? Date.now();
+    const skewMs = 5 * 60 * 1000;
     return (
       world?.mandates.find(
         (item) =>
           item.status === "CONFIRMED" &&
-          Date.parse(item.rules.valid_from) <= now &&
-          Date.parse(item.rules.valid_until) > now
+          Date.parse(item.rules.valid_from) <= now + skewMs &&
+          Date.parse(item.rules.valid_until) > now - skewMs
       ) ?? null
     );
   }, [world]);
